@@ -1,0 +1,17 @@
+# How GitHub writes a release's notes: each merged pull request is one line, its title, sorted by
+# its release label. "release: none" changes nothing for the people running the platform, so it's
+# left out.
+changelog:
+  exclude:
+    labels:
+      - "release: none"
+  categories:
+    - title: Breaking changes
+      labels:
+        - "release: breaking"
+    - title: Features
+      labels:
+        - "release: feature"
+    - title: Fixes
+      labels:
+        - "release: fix"
