@@ -1,17 +1,24 @@
 // Starts the built API against the local stack, using the settings in infra/local/.env.
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 /**
  * Forgejo's SSH host key, as the local target sees it through the gateway. Forgejo makes
- * its key on first start, so it's read from the running container.
+ * its key on first start, so it's read from the running container, or, when the API runs
+ * in Docker without the docker command, from Forgejo's volume, at FORGEJO_SSH_HOST_KEY_FILE.
  */
 function forgejoKnownHosts(): string {
   try {
-    const key = execFileSync(
-      'docker',
-      ['compose', '-f', fileURLToPath(new URL('../../../infra/local/compose.yaml', import.meta.url)), 'exec', '-T', 'forgejo', 'cat', '/data/ssh/ssh_host_ed25519_key.pub'],
-      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] },
+    const file = process.env.FORGEJO_SSH_HOST_KEY_FILE;
+    const key = (
+      file
+        ? readFileSync(file, 'utf8')
+        : execFileSync(
+            'docker',
+            ['compose', '-f', fileURLToPath(new URL('../../../infra/local/compose.yaml', import.meta.url)), 'exec', '-T', 'forgejo', 'cat', '/data/ssh/ssh_host_ed25519_key.pub'],
+            { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] },
+          )
     ).trim();
     const [type, value] = key.split(/\s+/);
     return `[platform.internal]:2222 ${type} ${value}`;
@@ -24,11 +31,13 @@ const password = process.env.DREAMDEVOPS_DB_APP_PASSWORD;
 if (password === undefined) {
   throw new Error('DREAMDEVOPS_DB_APP_PASSWORD is not set. See infra/local/README.md.');
 }
+// In Docker, the API reaches PostgreSQL by its service name, on its own port.
+const databaseHost = process.env.POSTGRES_HOST ?? 'localhost';
 const databasePort = process.env.POSTGRES_PORT ?? '5433';
 const apiPort = process.env.API_PORT ?? '4000';
 
 const roleUrl = (role: string, variable: string) =>
-  `postgres://dreamdevops_${role}:${encodeURIComponent(process.env[variable] ?? '')}@localhost:${databasePort}/dreamdevops`;
+  `postgres://dreamdevops_${role}:${encodeURIComponent(process.env[variable] ?? '')}@${databaseHost}:${databasePort}/dreamdevops`;
 process.env.RELAY_DATABASE_URL ??= roleUrl('relay', 'DREAMDEVOPS_DB_RELAY_PASSWORD');
 process.env.JOBS_DATABASE_URL ??= roleUrl('jobs', 'DREAMDEVOPS_DB_JOBS_PASSWORD');
 process.env.FORGEJO_URL ??= `http://localhost:${process.env.FORGEJO_HTTP_PORT ?? '3000'}`;
@@ -43,7 +52,7 @@ process.env.KEYCLOAK_CLIENT_ID ??= 'dreamdevops-dashboard';
 process.env.KEYCLOAK_CLIENT_SECRET ??= process.env.DREAMDEVOPS_KEYCLOAK_CLIENT_SECRET;
 // The local stack can't send email, so users who register themselves stay unverified.
 process.env.REQUIRE_VERIFIED_EMAIL ??= 'false';
-process.env.API_DATABASE_URL = `postgres://dreamdevops_app:${encodeURIComponent(password)}@localhost:${databasePort}/dreamdevops`;
+process.env.API_DATABASE_URL = `postgres://dreamdevops_app:${encodeURIComponent(password)}@${databaseHost}:${databasePort}/dreamdevops`;
 process.env.API_PUBLIC_URL ??= `http://localhost:${apiPort}`;
 process.env.DASHBOARD_URL ??= 'http://localhost:4200/';
 // Forgejo and CI jobs run in Docker, where the API on this machine is host.docker.internal.
