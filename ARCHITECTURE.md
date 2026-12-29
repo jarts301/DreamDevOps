@@ -161,7 +161,7 @@ Folders that aren't contexts are the platform every context runs on:
 
 The dashboard's feature folders mirror the contexts. Each feature's `*.api.ts` calls its context's routes, with the types from the context's `http.ts` contract, under the names its pages use. It imports only contract files that run in a browser, which the contracts' tests check, and reads them as source, through the `@dreamdevops/source` export condition set in `angular.json` and `vitest.config.ts`.
 
-Each page runs its actions through `core/page-activity.ts`, which shows that the page is busy, reports errors the same way everywhere, and states what happens to the success message. Status badges use tones, `success`, `danger` and `progress`, rather than any one screen's states. Work that runs in steps, such as builds and deployments, shows them with the shared `shared/steps.ts`.
+Each page runs its actions through `core/page-activity.ts`, which shows that the page is busy, reports errors the same way everywhere, and states what happens to the success message. The statuses of builds, steps, releases, deployments and targets come from `shared/status.ts`, which maps each of them to one of a few shared states, such as `queued`, `running` or `passed`, and shows it with the same symbol, word and color everywhere. Other badges, such as an alert's, use tones, `success`, `danger` and `progress`, or their page's own states. Work that runs in steps, such as builds and deployments, shows them with the shared `shared/steps.ts`.
 
 ## Splitting a context into a service
 
