@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { createHash, generateKeyPairSync } from 'node:crypto';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
@@ -124,6 +124,9 @@ describe('the registry and pipeline adapters against a real Forgejo', () => {
 
   beforeAll(async () => {
     folder = mkdtempSync(join(tmpdir(), 'registry-test-'));
+    // Only its owner can open a folder mkdtemp makes, and cosign's container runs as another
+    // user, so on Linux it couldn't read the public key. Nothing secret is kept here.
+    chmodSync(folder, 0o755);
     network = await new Network().start();
     forgejo = await new GenericContainer('codeberg.org/forgejo/forgejo:15.0.11')
       .withNetwork(network)

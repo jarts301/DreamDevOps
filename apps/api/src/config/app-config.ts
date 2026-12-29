@@ -144,8 +144,11 @@ const MINUTE_MS = 60_000;
 // Three folders up from both src/config and dist/config is the repository root.
 const DEFAULT_BLUEPRINTS_DIR = fileURLToPath(new URL('../../../../blueprints', import.meta.url));
 const DEFAULT_PIPELINES_DIR = fileURLToPath(new URL('../../../../pipelines', import.meta.url));
-/** Where the Deployment agent's chart is published. */
-const DEFAULT_AGENT_CHART = 'oci://ghcr.io/dreamdevops/charts/dreamdevops-agent';
+/**
+ * Where the Deployment agent's chart is published. It must be a namespace this repository's owner
+ * controls, as people install what's there into their clusters.
+ */
+const DEFAULT_AGENT_CHART = 'oci://ghcr.io/jarts301/charts/dreamdevops-agent';
 /** The local stack's sample secrets start with this, and must never reach a server. */
 const SAMPLE_SECRET_PREFIX = 'fake-dummy-';
 /** Settings that hold passwords and keys, which must not be the local stack's samples in production. */
