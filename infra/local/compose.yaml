@@ -221,6 +221,119 @@ services:
       timeout: 3s
       retries: 30
 
+  # The API itself, in Docker, instead of npm run start:api on your machine. Only with the
+  # platform profile. Start it with live reload and WebStorm's debugger:
+  #   docker compose --profile platform up -d --build api
+  #   docker compose --profile platform watch api
+  # It keeps your machine's addresses: port 4000 for the dashboard, and
+  # host.docker.internal:4000 for Forgejo's webhooks, CI jobs and the target gateway.
+  # See docs/tasks/task-01-api-in-docker.md and docs/decisions/0001-run-the-api-in-docker.md.
+  api:
+    profiles: [platform]
+    build:
+      context: ../..
+      dockerfile: apps/api/Dockerfile
+      target: dev
+    image: dreamdevops/api:dev
+    restart: unless-stopped
+    # An init process, so docker stop ends both tsc --watch and node.
+    init: true
+    env_file: .env
+    environment:
+      API_HOST: 0.0.0.0
+      # Inside Docker, the API reaches the other services by name.
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      FORGEJO_URL: http://forgejo:3000
+      FORGEJO_PUBLIC_URL: http://localhost:${FORGEJO_HTTP_PORT:-3000}
+      FORGEJO_SSH_HOST_KEY_FILE: /forgejo-data/ssh/ssh_host_ed25519_key.pub
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+      OPENBAO_URL: http://openbao:8200
+      TELEMETRY_COLLECTOR_URL: http://otel-collector:4318
+      PROMETHEUS_URL: http://prometheus:9090
+      JAEGER_URL: http://jaeger:16686
+      LOKI_URL: http://loki:3100
+      # Keycloak's issuer stays http://localhost:8081, which the browser uses too.
+      # api-keycloak-loopback answers it inside this container.
+      KEYCLOAK_ISSUER_URL: http://localhost:${KEYCLOAK_PORT:-8081}/realms/dreamdevops
+      # Deployments to This machine use Docker through the filtering proxy, never the socket.
+      DOCKER_HOST: tcp://docker-socket-proxy:2375
+    volumes:
+      # Forgejo's SSH host key, for the local target's known_hosts.
+      - forgejo-data:/forgejo-data:ro
+    networks:
+      - default
+      - api-docker
+    ports:
+      - "127.0.0.1:${API_PORT:-4000}:${API_PORT:-4000}"
+      # Node's inspector, for WebStorm's "API in Docker" debug configuration.
+      - "127.0.0.1:${API_DEBUG_PORT:-9229}:9229"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      docker-socket-proxy:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:$${API_PORT:-4000}/api/v1/health/ready >/dev/null"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      # The first build in the container, and the demo data, take a while.
+      start_period: 120s
+    develop:
+      watch:
+        # Source files are copied in, where tsc --watch and node --watch see them.
+        - action: sync
+          path: ../../apps/api/src
+          target: /app/apps/api/src
+        - action: sync
+          path: ../../apps/api/scripts
+          target: /app/apps/api/scripts
+        - action: sync
+          path: ../../blueprints
+          target: /app/blueprints
+        - action: sync
+          path: ../../pipelines
+          target: /app/pipelines
+        # The API reads the packages' built output, and dependencies are in the image.
+        - action: rebuild
+          path: ../../packages
+        - action: rebuild
+          path: ../../apps/api/package.json
+        - action: rebuild
+          path: ../../package-lock.json
+
+  # Answers http://localhost:8081, Keycloak's issuer, inside the API's container, as the
+  # browser sees it on your machine. Only with the platform profile.
+  api-keycloak-loopback:
+    image: alpine/socat@sha256:e8a6e8868a8e6e01d9c2c321a8f8d4474d2d741d962462e5c5a124a8e66a0055
+    profiles: [platform]
+    restart: unless-stopped
+    network_mode: service:api
+    command: ["TCP6-LISTEN:${KEYCLOAK_PORT:-8081},fork,reuseaddr,ipv6only=0", "TCP:keycloak:8080"]
+    depends_on:
+      api:
+        condition: service_started
+
+  # Holds the Docker socket, and lets the API use only what deployments to This machine
+  # need: containers, images and networks. Volumes, exec, swarm, secrets, plugins and the
+  # rest are refused. Only the API can reach it. Only with the platform profile.
+  docker-socket-proxy:
+    image: tecnativa/docker-socket-proxy:v0.4.1@sha256:3400c429c5f9e1b21d62130fb93b16e2e772d4fb7695bd52fc2b743800b9fe9e
+    profiles: [platform]
+    restart: unless-stopped
+    environment:
+      CONTAINERS: 1
+      IMAGES: 1
+      NETWORKS: 1
+      # Write methods (POST, PUT and DELETE) on the sections above.
+      POST: 1
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - api-docker
+
   # Creates the first Forgejo administrator, then exits. Safe to run repeatedly.
   forgejo-init:
     image: codeberg.org/forgejo/forgejo:15.0.11
@@ -587,6 +700,9 @@ networks:
     ipam:
       config:
         - subnet: 10.213.89.0/24
+  # The API and the Docker socket proxy only. Internal, so nothing here reaches outside.
+  api-docker:
+    internal: true
   # The local target, which reaches the platform only through the gateway.
   target:
     ipam:

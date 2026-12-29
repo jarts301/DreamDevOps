@@ -1,0 +1,18 @@
+# Keeps the build context small, and keeps local secrets and build output out of images.
+# Images are built from the repository root, such as apps/api/Dockerfile.
+**/node_modules
+**/dist
+**/coverage
+**/.angular
+**/*.tsbuildinfo
+**/e2e-results
+.git
+.idea
+.vscode
+.claude
+.run
+docs
+charts
+infra
+**/.env
+**/.env.*
