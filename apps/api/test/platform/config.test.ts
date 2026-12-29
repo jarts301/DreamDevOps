@@ -163,7 +163,7 @@ describe('loadConfig', () => {
   it('gives agents the public address by default, and refuses http for agents in production', () => {
     const config = loadConfig(valid);
     expect(config.agentApiUrl).toBe(config.publicUrl);
-    expect(config.agentChart).toMatch(/^oci:\/\//);
+    expect(config.agentChart).toBe('oci://ghcr.io/jarts301/charts/dreamdevops-agent');
     expect(config.targetLostAfterSeconds).toBe(180);
 
     expect(() => loadConfig({ ...production, AGENT_API_URL: 'http://api.example.com' })).toThrow(

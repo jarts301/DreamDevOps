@@ -120,7 +120,7 @@ All routes start with `/api/v1`.
 | Setting | Purpose |
 |---|---|
 | `AGENT_API_URL` | Where agents reach the API. Default: `API_PUBLIC_URL`. Must use https in production. |
-| `AGENT_CHART` | The agent's Helm chart, shown in the command. The local start script points it at the locally published chart. |
+| `AGENT_CHART` | The agent's Helm chart, shown in the command. Default: `oci://ghcr.io/jarts301/charts/dreamdevops-agent`, where nothing is published yet. The local start script points it at the locally published chart. |
 | `TARGET_LOST_AFTER_SECONDS` | How long a target can be silent before it counts as lost. Default 180. |
 | `OPENBAO_URL`, `OPENBAO_TOKEN` | Where the API reaches OpenBao, and its token, which can't read secret values. The API renews it every 12 hours. |
 | `FORGEJO_ADMIN_USERNAME`, `FORGEJO_ADMIN_PASSWORD` | A Forgejo administrator, used only to create each company's registry account |
