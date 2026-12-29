@@ -16,6 +16,20 @@ npm run start:api
 
 The API listens on <http://localhost:4000>, and only accepts connections from your PC. In a container, or behind a load balancer, set `API_HOST=0.0.0.0`.
 
+### In Docker
+
+To run it in a container instead, with live reload and WebStorm's debugger, stop `npm run start:api`, since both use port 4000, then:
+
+```bash
+docker compose -f infra/local/compose.yaml --profile platform up -d --build api api-keycloak-loopback
+```
+
+```bash
+docker compose -f infra/local/compose.yaml --profile platform watch --no-up api
+```
+
+Attach WebStorm with the shared **API in Docker** configuration, on port 9229. [Task 1's guide](../../docs/tasks/task-01-api-in-docker.md) explains each step, and [decision 0001](../../docs/decisions/0001-run-the-api-in-docker.md) why it works this way.
+
 ## Sign in
 
 The API uses the `dreamdevops` realm in the local Keycloak. Open <http://localhost:4000/api/v1/auth/login> and sign in as a sample user, or use **Register** to create a user. You land on the [dashboard](../dashboard/README.md), so start it too. Without it, open `/api/v1/auth/me` to see who you are.
