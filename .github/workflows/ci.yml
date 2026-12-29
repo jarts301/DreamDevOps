@@ -1,29 +1,105 @@
-# Checks every push and pull request: lint, types, unit tests with coverage, the build, the
-# types and unit tests again on Windows, and the integration tests against throwaway
-# containers. The browser test and the blueprint scaffold test need the whole local stack,
-# so they stay manual, as the README describes.
+# Checks every pull request, and every merge into main: lint, types, unit tests with coverage,
+# the build, the types and unit tests again on Windows, the integration tests against throwaway
+# containers, and the workflows themselves. The browser test and the blueprint scaffold test
+# need the whole local stack, so they stay manual, as the README describes.
+#
+# "CI passed" waits for all the others, so it's the one check a ruleset needs to require, and
+# the others can be renamed or split without touching the ruleset.
 name: CI
 
 on:
   push:
-    branches: [main, master]
+    branches: [main]
   pull_request:
 
 permissions:
   contents: read
 
+# A newer push to a pull request replaces the run still going. Each merge has a run of its own,
+# so every commit on main gets a result.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
 jobs:
+  changes:
+    name: What changed
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.files.outputs.code }}
+    steps:
+      # A pull request is checked out as its merge into the base, whose first parent is the base.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Decide whether the code needs testing
+        id: files
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" != "pull_request" ]; then
+            echo "A merge: everything runs."
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # A renamed file counts under both its names, so code can't pass as documentation.
+          git diff --name-only --no-renames HEAD^1 HEAD > "$RUNNER_TEMP/changed.txt"
+          cat "$RUNNER_TEMP/changed.txt"
+          # Documentation is Markdown outside blueprints/. Inside, it's part of versions that are
+          # published with a checksum, which the tests check.
+          if grep -qE '^blueprints/' "$RUNNER_TEMP/changed.txt" || grep -qvE '\.md$' "$RUNNER_TEMP/changed.txt"; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Only documentation changed: the tests are skipped."
+            echo "code=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  workflows:
+    name: Workflows
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      # Change each version and its checksum together.
+      ACTIONLINT_VERSION: 1.7.12
+      ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+      ZIZMOR_VERSION: 1.33.1
+      ZIZMOR_SHA256: 3e6a301c7a820a2501915f5a9de8c0486da82bdec7965f068477538a98743d43
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the checkers
+        run: |
+          mkdir "$RUNNER_TEMP/checkers"
+          cd "$RUNNER_TEMP/checkers"
+          install() { # A file's address and its SHA-256.
+            curl -fsSL --retry 5 --retry-all-errors -o download.tar.gz "https://github.com/$1"
+            echo "$2  download.tar.gz" | sha256sum --check
+            tar -xzf download.tar.gz
+          }
+          install "rhysd/actionlint/releases/download/v$ACTIONLINT_VERSION/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz" "$ACTIONLINT_SHA256"
+          install "zizmorcore/zizmor/releases/download/v$ZIZMOR_VERSION/zizmor-x86_64-unknown-linux-gnu.tar.gz" "$ZIZMOR_SHA256"
+          echo "$RUNNER_TEMP/checkers" >> "$GITHUB_PATH"
+      - name: Check the workflows for mistakes
+        run: actionlint
+      # Such as an action not named by its commit. Offline, so a pull request passes or fails by
+      # what it changes, not by the day.
+      - name: Check the workflows for ways to attack them
+        run: zizmor --offline --min-severity=medium .github
+
   checks:
     name: Lint, types, unit tests and build
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
@@ -36,7 +112,7 @@ jobs:
       - run: npm run build
       - name: Keep the coverage reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage
           path: |
@@ -45,15 +121,19 @@ jobs:
             packages/contracts/coverage/
           if-no-files-found: ignore
 
-  # The same types and unit tests on Windows, where paths use backslashes and Git checks
-  # files out with CRLF line endings, as on the machines some people develop on.
+  # The same types and unit tests on Windows, where paths use backslashes, as on the machines
+  # some people develop on.
   windows:
     name: Types and unit tests on Windows
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: windows-2025
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
@@ -63,14 +143,38 @@ jobs:
 
   integration:
     name: Integration tests
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
       - run: npm ci
       # Real PostgreSQL, Keycloak, Forgejo and the others, in containers that Docker on the runner starts.
       - run: npm run test:integration
+
+  passed:
+    name: CI passed
+    needs: [changes, workflows, checks, windows, integration]
+    # Also when one of them failed: a required check that is skipped counts as passed.
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check that every job passed, or was skipped
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Results: $RESULTS"
+          for result in $RESULTS; do
+            if [ "$result" != "success" ] && [ "$result" != "skipped" ]; then
+              echo "::error::A CI job ended with '$result'."
+              exit 1
+            fi
+          done
