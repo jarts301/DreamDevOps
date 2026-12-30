@@ -43,9 +43,9 @@ export class BuildsSubscriptions implements BackgroundSubscriber {
     await bus.subscribe(
       BranchDeleted,
       'builds-cleanup',
-      async ({ payload }) => {
+      async ({ payload, occurredAt }) => {
         if (payload.branch.startsWith('feature/')) {
-          await this.#builds.removeFeatureImages(payload.applicationId, payload.branch);
+          await this.#builds.removeFeatureImages(payload.applicationId, payload.branch, new Date(occurredAt));
         }
       },
       retries,
@@ -53,25 +53,11 @@ export class BuildsSubscriptions implements BackgroundSubscriber {
     await bus.subscribe(
       PullRequestUpdated,
       'pull-request-checks',
-      ({ payload }) => this.#builds.requestCheck(payload.applicationId, payload.head, payload.headCommit),
+      ({ payload, occurredAt }) => this.#builds.requestCheck(payload.applicationId, payload.head, payload.headCommit, new Date(occurredAt)),
       retries,
     );
-    await bus.subscribe(
-      BuildSucceeded,
-      'pull-request-checks',
-      ({ payload }) => this.#builds.reportCheck({ kind: payload.kind, applicationId: payload.applicationId, commit: payload.commit }, true),
-      retries,
-    );
-    await bus.subscribe(
-      BuildFailed,
-      'pull-request-checks',
-      ({ payload }) =>
-        this.#builds.reportCheck(
-          { kind: payload.kind, applicationId: payload.applicationId, commit: payload.commit, reason: payload.reason ?? undefined },
-          false,
-        ),
-      retries,
-    );
+    await bus.subscribe(BuildSucceeded, 'pull-request-checks', ({ payload }) => this.#builds.reportCheck(payload), retries);
+    await bus.subscribe(BuildFailed, 'pull-request-checks', ({ payload }) => this.#builds.reportCheck(payload), retries);
     await queue.createQueue(EXPIRE_QUEUE, { retryLimit: 0, exclusive: true, expireInSeconds: 600 });
     await queue.work(EXPIRE_QUEUE, () => this.#builds.expireStale());
     await queue.schedule(EXPIRE_QUEUE, EXPIRE_SCHEDULE);

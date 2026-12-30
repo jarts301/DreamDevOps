@@ -45,6 +45,14 @@ class PostgresBuildsSession extends PostgresSession implements BuildsSession {
     return rows[0]?.id ?? null;
   }
 
+  async newestBuild(applicationId: string, tag: string): Promise<StoredBuild | null> {
+    const { rows } = await this.tx.query<BuildRow>(
+      'SELECT * FROM builds.builds WHERE application_id = $1 AND image_tag = $2 ORDER BY created_at DESC LIMIT 1',
+      [applicationId, tag],
+    );
+    return rows[0] === undefined ? null : toBuild(rows[0]);
+  }
+
   async add(build: NewBuild): Promise<void> {
     await this.tx.query(
       `INSERT INTO builds.builds
@@ -94,10 +102,11 @@ class PostgresBuildsSession extends PostgresSession implements BuildsSession {
     return rows.map(toBuild);
   }
 
-  async featureImages(applicationId: string, branch: string): Promise<StoredBuild[]> {
+  async featureImages(applicationId: string, branch: string, askedBefore: Date): Promise<StoredBuild[]> {
     const { rows } = await this.tx.query<BuildRow>(
-      "SELECT * FROM builds.builds WHERE application_id = $1 AND kind = 'feature' AND branch = $2 AND status = 'succeeded'",
-      [applicationId, branch],
+      `SELECT * FROM builds.builds
+       WHERE application_id = $1 AND kind = 'feature' AND branch = $2 AND status = 'succeeded' AND created_at < $3`,
+      [applicationId, branch, askedBefore],
     );
     return rows.map(toBuild);
   }

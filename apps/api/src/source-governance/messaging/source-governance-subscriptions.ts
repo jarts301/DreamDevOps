@@ -34,8 +34,8 @@ export class SourceGovernanceSubscriptions implements BackgroundSubscriber {
     // A new application needs its repository, as does one whose creation someone asked for again.
     await bus.subscribe(ApplicationRegistered, 'source-repositories', ({ payload }) => this.#repositories.provision(payload.applicationId), retries);
     await bus.subscribe(RepositoryRequested, 'source-repositories', ({ payload }) => this.#repositories.provision(payload.applicationId), retries);
-    await bus.subscribe(ApplicationArchived, 'source-archiving', ({ payload }) => this.#repositories.syncArchived(payload.applicationId, true), retries);
-    await bus.subscribe(ApplicationRestored, 'source-archiving', ({ payload }) => this.#repositories.syncArchived(payload.applicationId, false), retries);
+    await bus.subscribe(ApplicationArchived, 'source-archiving', ({ payload }) => this.#repositories.syncArchived(payload.applicationId), retries);
+    await bus.subscribe(ApplicationRestored, 'source-archiving', ({ payload }) => this.#repositories.syncArchived(payload.applicationId), retries);
     for (const trigger of ACCESS_TRIGGERS) {
       await bus.subscribe(trigger, 'source-access', () => this.#access.syncCompany(), retries);
     }

@@ -170,12 +170,18 @@ export class Builds implements BuildRequests, DeployableImages {
 
   /**
    * Checks the newest commit of a pull request with the platform's tests and secret scan,
-   * and reports the result as the status the branch rules require. A commit already
-   * checked isn't checked again.
+   * and reports the result as the status the branch rules require. A commit that passed isn't
+   * checked again. One that failed is, when the pull request asks again after that, but not
+   * when the same event comes twice: its check was asked for since the event happened.
    */
-  async requestCheck(applicationId: string, branch: string, commit: string): Promise<void> {
+  async requestCheck(applicationId: string, branch: string, commit: string, askedAt: Date): Promise<void> {
     const spec = await this.#repositories.locate(applicationId);
     if (spec === null) {
+      return;
+    }
+    const newest = await this.#store.transaction((session) => session.newestBuild(applicationId, checkTag(commit)));
+    if (newest?.status === 'succeeded' || (newest?.status === 'failed' && newest.createdAt >= askedAt)) {
+      await this.reportCheck({ kind: 'check', applicationId, commit });
       return;
     }
     await this.#source.setCommitStatus(spec, commit, {
@@ -183,7 +189,7 @@ export class Builds implements BuildRequests, DeployableImages {
       state: 'pending',
       description: 'The platform is running the tests and the secret scan.',
     });
-    const id = await this.request({
+    await this.request({
       applicationId,
       kind: 'check',
       branch,
@@ -193,29 +199,28 @@ export class Builds implements BuildRequests, DeployableImages {
       releaseId: null,
       actorId: null,
     });
-    // A commit checked before keeps its result, which is reported again.
-    const build = await this.get(id);
-    if (build.status === 'succeeded' || build.status === 'failed') {
-      await this.reportCheck({ kind: 'check', applicationId, commit, reason: build.failureReason ?? undefined }, build.status === 'succeeded');
-    }
+    // It may have been running already, and have finished before the commit was marked as waiting.
+    await this.reportCheck({ kind: 'check', applicationId, commit });
   }
 
-  /** Reports a finished check on its commit. */
-  async reportCheck(
-    build: { readonly kind: string; readonly applicationId: string; readonly commit: string; readonly reason?: string | undefined },
-    succeeded: boolean,
-  ): Promise<void> {
+  /**
+   * Reports how a commit's newest check went, if it's finished. An older check of the same
+   * commit no longer counts, even if the event of its end comes later, or again.
+   */
+  async reportCheck(build: { readonly kind: string; readonly applicationId: string; readonly commit: string }): Promise<void> {
     if (build.kind !== 'check') {
       return;
     }
     const spec = await this.#repositories.locate(build.applicationId);
-    if (spec === null) {
+    const newest = await this.#store.transaction((session) => session.newestBuild(build.applicationId, checkTag(build.commit)));
+    if (spec === null || newest === null || (newest.status !== 'succeeded' && newest.status !== 'failed')) {
       return;
     }
+    const succeeded = newest.status === 'succeeded';
     await this.#source.setCommitStatus(spec, build.commit, {
       context: TESTS_CHECK,
       state: succeeded ? 'success' : 'failure',
-      description: succeeded ? 'The tests passed and no secrets were found.' : (build.reason ?? 'The check failed.'),
+      description: succeeded ? 'The tests passed and no secrets were found.' : (newest.failureReason ?? 'The check failed.'),
     });
   }
 
@@ -670,10 +675,13 @@ export class Builds implements BuildRequests, DeployableImages {
     }
   }
 
-  /** Deletes a deleted branch's feature images, which nothing should deploy any more. */
-  async removeFeatureImages(applicationId: string, branch: string): Promise<void> {
+  /**
+   * Deletes a deleted branch's feature images, which nothing should deploy any more. Images
+   * asked for since then are of a branch made again with the same name, so they stay.
+   */
+  async removeFeatureImages(applicationId: string, branch: string, deletedAt: Date): Promise<void> {
     const spec = await this.#repositories.locate(applicationId);
-    const builds = await this.#store.transaction((session) => session.featureImages(applicationId, branch));
+    const builds = await this.#store.transaction((session) => session.featureImages(applicationId, branch, deletedAt));
     if (spec === null || builds.length === 0) {
       return;
     }

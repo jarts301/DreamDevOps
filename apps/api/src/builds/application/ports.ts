@@ -79,6 +79,8 @@ export interface BuildsSession extends EventLog {
   lockApplication(applicationId: string): Promise<void>;
   /** The build of an image tag that's queued, running or succeeded, which a new request reuses. */
   reusableBuild(applicationId: string, tag: string): Promise<string | null>;
+  /** The newest build of an image tag, however it went, or null. */
+  newestBuild(applicationId: string, tag: string): Promise<StoredBuild | null>;
   add(build: NewBuild): Promise<void>;
   /** One build, locked until the transaction ends when asked. */
   find(id: string, options?: { readonly lock?: boolean }): Promise<StoredBuild | null>;
@@ -87,8 +89,8 @@ export interface BuildsSession extends EventLog {
   /** An application's newest versions: images that passed every check. */
   versions(applicationId: string, limit: number): Promise<StoredBuild[]>;
   many(ids: readonly string[]): Promise<StoredBuild[]>;
-  /** An application's succeeded feature images from a branch. */
-  featureImages(applicationId: string, branch: string): Promise<StoredBuild[]>;
+  /** An application's succeeded feature images from a branch, of builds asked for before a time. */
+  featureImages(applicationId: string, branch: string, askedBefore: Date): Promise<StoredBuild[]>;
   /** Adds reports to a build's, replacing those of the same kind. */
   addReports(id: string, reports: Readonly<Partial<Record<keyof Reports, unknown>>>): Promise<void>;
   /** Records when a pipeline job started, the first time it says so. */

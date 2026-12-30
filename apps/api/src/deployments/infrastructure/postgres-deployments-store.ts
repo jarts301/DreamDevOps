@@ -84,6 +84,17 @@ class PostgresDeploymentsSession extends PostgresSession implements DeploymentsS
     return rows[0] === undefined ? null : toDeployment(rows[0]);
   }
 
+  async hasNewer(deployment: StoredDeployment): Promise<boolean> {
+    const { rows } = await this.tx.query(
+      `SELECT 1 FROM deployments.deployments
+       WHERE environment_id = $1 AND application_id = $2 AND created_at > $3 AND id <> $4
+         AND status NOT IN ('awaiting-approval', 'rejected') LIMIT 1`,
+      // PostgreSQL keeps microseconds and a Date only milliseconds, so a deployment can look newer than itself.
+      [deployment.environmentId, deployment.applicationId, deployment.createdAt, deployment.id],
+    );
+    return rows.length > 0;
+  }
+
   async applicationsOf(deploymentIds: readonly string[]): Promise<string[]> {
     const { rows } = await this.tx.query<{ application_id: string }>(
       'SELECT DISTINCT application_id FROM deployments.deployments WHERE id = ANY($1)',

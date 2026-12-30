@@ -28,8 +28,10 @@ export interface OutboxRelayOptions {
  * Moves saved events from the outbox to the publisher. Use a pool that logs in as
  * the dreamdevops_relay role, the only role allowed to read across companies.
  *
- * A crash between publishing and marking an event sends it again, so delivery is
- * at least once. Row locks let several relays run without taking the same events.
+ * A crash between publishing and marking an event sends it again. The job queue refuses it,
+ * as each job's ID is its event's, for as long as it keeps the first job: a week after it's
+ * done. Delivery is still at least once, since the queue repeats a job whose worker stopped
+ * before reporting it. Row locks let several relays run without taking the same events.
  */
 export class OutboxRelay {
   readonly #pool: Pool;

@@ -71,7 +71,8 @@ export class PgBossJobQueue implements JobQueue {
   /**
    * Takes up to 10 jobs at a time and keeps fetching while a backlog remains, instead of
    * waiting a polling interval after every job. Each job succeeds or fails on its own, so
-   * one failure never runs the jobs beside it again.
+   * one failure never runs the jobs beside it again. A process that stops without reporting
+   * is another matter: every job of its batch runs again, those already done included.
    *
    * With a concurrency, each of that many workers takes one job at a time instead, so a
    * long job never holds others that were fetched with it until they expire.

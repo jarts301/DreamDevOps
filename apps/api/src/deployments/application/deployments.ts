@@ -448,7 +448,11 @@ export class Deployments implements RunningVersions {
     });
   }
 
-  /** After a failed or aborted rollout, Git goes back to the last version that ran well, so Flux keeps it. */
+  /**
+   * After a failed or aborted rollout, Git goes back to the last version that ran well, so Flux
+   * keeps it. Once the application has been deployed there again, Git is that deployment's: an
+   * old event that comes again must not put an older version back over it.
+   */
   async restorePrevious(idValue: string): Promise<void> {
     const deployment = await this.#find(parseId(idValue, 'deployment'));
     const environment = await this.#environments.get(deployment.environmentId);
@@ -456,7 +460,13 @@ export class Deployments implements RunningVersions {
       // This machine's runtime has put the version before back already.
       return;
     }
-    const previousRow = await this.#store.transaction((session) => session.previousSuccess(deployment, { otherVersion: false }));
+    const { replaced, previousRow } = await this.#store.transaction(async (session) => ({
+      replaced: await session.hasNewer(deployment),
+      previousRow: await session.previousSuccess(deployment, { otherVersion: false }),
+    }));
+    if (replaced) {
+      return;
+    }
     const repository = await this.#gitOps.repositoryOf(deployment.environmentId);
     if (previousRow === null) {
       // Nothing ran here before: the application's folder goes, and with it what was applied.
