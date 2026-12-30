@@ -2,7 +2,7 @@
 
 DreamDevOps is a modular monolith. Its backend is split into bounded contexts, in the sense of domain-driven design. Each has its own model, tables, API and Nest module. They run in one process and one database today, and are kept apart so that any of them can become its own service when the business needs it.
 
-This guide describes the contexts, the contracts they publish to each other, the rules that keep them apart, and what's left to do before one can be split off. `apps/api/test/architecture.test.ts` and the [contracts' tests](packages/contracts/README.md#rules) check the rules on every test run.
+This guide describes the contexts, the contracts they publish to each other, the rules that keep them apart, and what's left to do before one can be split off. `apps/api/test/platform/architecture.test.ts` and the [contracts' tests](packages/contracts/README.md#rules) check the rules on every test run.
 
 ## Contents
 
@@ -85,7 +85,7 @@ The roles are made by the platform's database setup, [`init-platform-database.sq
 
 In order of preference:
 
-1. **Events.** A context records domain events in the same transaction as its change, through the shared kernel's outbox, and others subscribe. Delivery is at least once, so every handler is idempotent. Every event has a contract, which is the only way to make one, and which the event bus checks each event against before a consumer's handler sees it.
+1. **Events.** A context records domain events in the same transaction as its change, through the shared kernel's outbox, and others subscribe. Delivery is at least once, so every handler is idempotent, even when an event comes again after newer ones: `apps/api/test/platform/deliver-twice.integration.test.ts` checks that, and fails for a handler it gives no event. [Decision 0002](docs/decisions/0002-idempotent-handlers-without-an-inbox.md) says how each one does it. Every event has a contract, which is the only way to make one, and which the event bus checks each event against before a consumer's handler sees it.
 2. **Published services.** When a context needs another's data or work now, it injects a token the owner publishes, such as `COMPANY_DIRECTORY`, and calls the interface behind it. Today the owner's own code answers in-process. When the owner becomes a service, an HTTP client implements the same interface, and the callers don't change.
 
 Contexts never import each other's code, and never read or write another context's tables. Besides the contracts, they share only the [shared kernel](packages/shared-kernel/README.md), which holds company context, domain events, the outbox, jobs, `DomainError`, and small helpers such as `isUuid`.
@@ -105,7 +105,7 @@ The agent protocol, what the agent and the API send each other, is in `agent/pro
 
 ## Rules
 
-These are checked by `apps/api/test/architecture.test.ts`:
+These are checked by `apps/api/test/platform/architecture.test.ts`:
 
 | Rule | Why |
 |---|---|

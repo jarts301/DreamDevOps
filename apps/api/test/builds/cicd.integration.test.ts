@@ -849,7 +849,7 @@ describe('a release', () => {
       ),
     );
     const firstCommit = repository.tags.get('v0.1.0-rc.1')!;
-    // The status is reported just after the tag, and the build is asked for after that.
+    // The build is asked for after the tag, and the status is reported just after that.
     await eventually(() =>
       expect(repository.statuses).toContainEqual({
         commit: firstCommit,

@@ -62,7 +62,8 @@ export interface ReleasesSession extends EventLog {
   /** The pull request back into develop, or null when there was nothing to merge back. */
   setMergeBackPullRequest(id: string, number: number | null): Promise<void>;
   setFinalBuild(id: string, buildId: string): Promise<void>;
-  hasCandidate(releaseId: string, commit: string): Promise<boolean>;
+  /** The release's candidate of a commit, or null. */
+  candidateOf(releaseId: string, commit: string): Promise<StoredCandidate | null>;
   /** Adds the release's next candidate, which becomes its newest. */
   addCandidate(candidate: { readonly releaseId: string; readonly number: number; readonly commit: string; readonly tag: string }): Promise<void>;
   setCandidateBuild(releaseId: string, number: number, buildId: string): Promise<void>;

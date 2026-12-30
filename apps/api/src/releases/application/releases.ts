@@ -163,7 +163,11 @@ export class Releases {
     }
   }
 
-  /** The merge into main tags the version, builds the final image and opens the merge back. */
+  /**
+   * The merge into main tags the version, opens the merge back and builds the final image. Safe
+   * to repeat: the image comes last, since its build publishes the release, and nothing is left
+   * to do for a published one. An image that failed isn't built again here, but when asked for.
+   */
   async onPullRequestMerged(payload: {
     applicationId: string;
     head: string;
@@ -200,7 +204,6 @@ export class Releases {
       return;
     }
     await this.#source.createTag(spec, `v${release.version}`, release.mergeCommit!);
-    await this.#buildFinal(release);
     const pullRequest = await this.#source.openPullRequest(spec, {
       head: 'main',
       base: 'develop',
@@ -208,6 +211,9 @@ export class Releases {
       body: `Brings the changes made during the ${release.kind} ${release.version} back into develop, so the next version keeps them.`,
     });
     await this.#store.transaction((session) => session.setMergeBackPullRequest(release.id, pullRequest));
+    if (release.finalBuildId === null) {
+      await this.#buildFinal(release);
+    }
   }
 
   /** Reports a candidate's image to the pull request, and publishes the release with its final image. */
@@ -334,16 +340,20 @@ export class Releases {
     await this.#store.transaction((session) => session.setFinalBuild(release.id, buildId));
   }
 
-  /** Tags a new commit on the release branch as the next candidate, and builds it. */
+  /**
+   * Tags a new commit on the release branch as the next candidate, and builds it. Safe to
+   * repeat: a candidate that was tagged before this stopped, but has no build, still gets one.
+   */
   async #candidate(releaseId: string, commit: string, actorId: string | null): Promise<void> {
     const spec = await this.#spec((await this.#store.transaction((session) => session.find(releaseId)))!.applicationId);
-    const created = await this.#store.transaction(async (session) => {
+    const candidate = await this.#store.transaction(async (session) => {
       const release = await session.find(releaseId, { lock: true });
-      if (release === null || release.status !== 'open' || release.lastCandidateCommit === commit) {
+      if (release === null || release.status !== 'open') {
         return null;
       }
-      if (await session.hasCandidate(releaseId, commit)) {
-        return null;
+      const known = await session.candidateOf(releaseId, commit);
+      if (known !== null) {
+        return known.buildId === null ? { release, number: known.number, tag: known.tag } : null;
       }
       const number = release.candidates + 1;
       const tag = `v${release.version}-rc.${number}`;
@@ -359,26 +369,30 @@ export class Releases {
       ]);
       return { release, number, tag };
     });
-    if (created === null) {
+    if (candidate === null) {
       return;
     }
-    await this.#source.setCommitStatus(spec, commit, {
-      context: RC_IMAGE_CHECK,
-      state: 'pending',
-      description: `Building the ${created.tag} image.`,
-    });
-    const imageTag = `${created.release.version}-rc.${created.number}`;
+    const imageTag = `${candidate.release.version}-rc.${candidate.number}`;
     const buildId = await this.#builds.request({
-      applicationId: created.release.applicationId,
+      applicationId: candidate.release.applicationId,
       kind: 'rc',
-      branch: created.release.branch,
+      branch: candidate.release.branch,
       commit,
       tag: imageTag,
       version: imageTag,
       releaseId,
       actorId,
     });
-    await this.#store.transaction((session) => session.setCandidateBuild(releaseId, created.number, buildId));
+    await this.#store.transaction((session) => session.setCandidateBuild(releaseId, candidate.number, buildId));
+    // When this stopped after it asked for the build, that may have finished and been reported since.
+    const status = (await this.#builds.statuses([buildId])).get(buildId);
+    if (status === 'queued' || status === 'running') {
+      await this.#source.setCommitStatus(spec, commit, {
+        context: RC_IMAGE_CHECK,
+        state: 'pending',
+        description: `Building the ${candidate.tag} image.`,
+      });
+    }
   }
 
   async #spec(applicationId: string): Promise<RepositorySpec> {

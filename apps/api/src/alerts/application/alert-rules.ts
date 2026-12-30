@@ -88,10 +88,14 @@ export class AlertRules {
 
   /**
    * Takes someone who left the company off every alert, so they aren't emailed again, even
-   * if they rejoin. Emails are only ever sent to current members anyway, so this only
-   * tidies up what alerts show.
+   * if they rejoin later. Emails are only ever sent to current members anyway, so this only
+   * tidies up what alerts show. Someone who is a member again by now is left as they are: the
+   * event may be an old one that came again, after they were put back on alerts.
    */
   async forgetMember(userId: string): Promise<void> {
+    if ((await this.#members.find([userId])).length > 0) {
+      return;
+    }
     await this.#store.transaction((session) => session.forgetMember(userId));
   }
 

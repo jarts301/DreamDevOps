@@ -144,6 +144,8 @@ export interface DeploymentsSession extends EventLog {
   inEnvironment(environmentId: string, statuses: readonly DeploymentStatus[]): Promise<StoredDeployment[]>;
   /** What ran well before a deployment, of another version only when asked. */
   previousSuccess(deployment: StoredDeployment, options: { readonly otherVersion: boolean }): Promise<StoredDeployment | null>;
+  /** Whether the application was deployed there again since. A deployment that waits for approval, or was refused it, doesn't count. */
+  hasNewer(deployment: StoredDeployment): Promise<boolean>;
   /** The applications the deployments with these IDs are of. */
   applicationsOf(deploymentIds: readonly string[]): Promise<string[]>;
   /** The port the application last had on This machine, or null. */

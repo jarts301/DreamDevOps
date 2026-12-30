@@ -21,6 +21,14 @@ interface ReleaseRow {
   published_at: Date | null;
 }
 
+interface CandidateRow {
+  release_id: string;
+  number: number;
+  commit_sha: string;
+  tag: string;
+  build_id: string | null;
+}
+
 /** Each company's releases and their candidates, in the releases schema. */
 export function postgresReleasesStore(database: TenantDatabase): ReleasesStore {
   return transactional(database, (tx) => new PostgresReleasesSession(tx), { role: 'dreamdevops_releases' });
@@ -35,14 +43,14 @@ class PostgresReleasesSession extends PostgresSession implements ReleasesSession
   }
 
   async candidatesOf(applicationId: string): Promise<StoredCandidate[]> {
-    const { rows } = await this.tx.query<{ release_id: string; number: number; commit_sha: string; tag: string; build_id: string | null }>(
+    const { rows } = await this.tx.query<CandidateRow>(
       `SELECT c.* FROM releases.candidates c
        JOIN releases.releases r ON r.id = c.release_id
        WHERE r.application_id = $1
        ORDER BY c.number DESC`,
       [applicationId],
     );
-    return rows.map((row) => ({ releaseId: row.release_id, number: row.number, commit: row.commit_sha, tag: row.tag, buildId: row.build_id }));
+    return rows.map(toCandidate);
   }
 
   async lockApplication(applicationId: string): Promise<void> {
@@ -123,9 +131,9 @@ class PostgresReleasesSession extends PostgresSession implements ReleasesSession
     await this.tx.query('UPDATE releases.releases SET final_build_id = $2, updated_at = now() WHERE id = $1', [id, buildId]);
   }
 
-  async hasCandidate(releaseId: string, commit: string): Promise<boolean> {
-    const { rows } = await this.tx.query('SELECT 1 FROM releases.candidates WHERE release_id = $1 AND commit_sha = $2', [releaseId, commit]);
-    return rows.length > 0;
+  async candidateOf(releaseId: string, commit: string): Promise<StoredCandidate | null> {
+    const { rows } = await this.tx.query<CandidateRow>('SELECT * FROM releases.candidates WHERE release_id = $1 AND commit_sha = $2', [releaseId, commit]);
+    return rows[0] === undefined ? null : toCandidate(rows[0]);
   }
 
   async addCandidate(candidate: { readonly releaseId: string; readonly number: number; readonly commit: string; readonly tag: string }): Promise<void> {
@@ -146,6 +154,10 @@ class PostgresReleasesSession extends PostgresSession implements ReleasesSession
   async setCandidateBuild(releaseId: string, number: number, buildId: string): Promise<void> {
     await this.tx.query('UPDATE releases.candidates SET build_id = $3 WHERE release_id = $1 AND number = $2', [releaseId, number, buildId]);
   }
+}
+
+function toCandidate(row: CandidateRow): StoredCandidate {
+  return { releaseId: row.release_id, number: row.number, commit: row.commit_sha, tag: row.tag, buildId: row.build_id };
 }
 
 function toRelease(row: ReleaseRow): StoredRelease {

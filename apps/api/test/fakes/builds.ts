@@ -153,6 +153,10 @@ class InMemoryBuildsSession implements BuildsSession {
     return reusable?.id ?? null;
   }
 
+  async newestBuild(applicationId: string, tag: string): Promise<StoredBuild | null> {
+    return [...this.#store.builds.values()].filter((build) => build.applicationId === applicationId && build.tag === tag).at(-1) ?? null;
+  }
+
   async add(build: NewBuild): Promise<void> {
     this.#store.addQueued(build, currentCompanyId());
   }
@@ -173,9 +177,9 @@ class InMemoryBuildsSession implements BuildsSession {
     return ids.flatMap((id) => this.#store.builds.get(id) ?? []);
   }
 
-  async featureImages(applicationId: string, branch: string): Promise<StoredBuild[]> {
+  async featureImages(applicationId: string, branch: string, askedBefore: Date): Promise<StoredBuild[]> {
     return [...this.#store.builds.values()].filter(
-      (build) => build.applicationId === applicationId && build.kind === 'feature' && build.branch === branch && build.status === 'succeeded',
+      (build) => build.applicationId === applicationId && build.kind === 'feature' && build.branch === branch && build.status === 'succeeded' && build.createdAt < askedBefore,
     );
   }
 

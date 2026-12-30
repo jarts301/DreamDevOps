@@ -35,11 +35,11 @@ The architecture guide names Webhooks as a good first service. It calls no other
 | # | Task | Minutes | Needs | Leaves for later |
 |---|---|---|---|---|
 | 1 | Run the API in Docker and debug it from WebStorm | 40–50 | The local stack | An API image, a `platform` Compose profile, a remote debug configuration |
-| 2 | Prove the outbox delivers at least once, and that every handler is idempotent | 40–50 | 1 | A crash-and-replay harness, and an inbox that stops duplicates |
-| 3 | Move the platform helpers into packages | 35–50 | 2's harness as a safety net | `@dreamdevops/nest-platform`, `@dreamdevops/forgejo-client` |
+| 2 | Prove the outbox delivers at least once, and that every handler is idempotent | 40–50 | 1 | A crash-and-replay harness, a test that delivers every event twice, and handlers that pass it |
+| 3 | Move the platform helpers into packages | 35–50 | 2's tests as a safety net | `@dreamdevops/nest-platform`, `@dreamdevops/forgejo-client` |
 | 4 | Split the settings into a section per context | 30–40 | 3 | A settings loader per context in `nest-platform` |
 | 5 | Make Webhooks a workspace package | 40–50 | 3, 4 | `contexts/webhooks`, with boundaries the package manager keeps |
-| 6 | Replace `repository_owner` with a copy fed by events | 40–50 | 2's inbox, 5 | `webhooks.repositories`, filled by events, with a backfill |
+| 6 | Replace `repository_owner` with a copy fed by events | 40–50 | 2's deliver-twice test, 5 | `webhooks.repositories`, filled by events, with a backfill |
 | 7 | Give Webhooks a database and an outbox of its own | 40–50 | 6 | A `webhooks` database with no foreign keys to other contexts |
 | 8 | Run Webhooks as its own service | 45–50 | 1, 7 | A `webhooks` container, with Forgejo's webhooks routed to it |
 | 9 | Trace one push across both services | 40–50 | 8 | Trace context carried through the outbox, one trace in Jaeger |
@@ -50,7 +50,7 @@ The architecture guide names Webhooks as a good first service. It calls no other
 ```
 1 Docker + debug ──► 2 Delivery proof ──► 3 Packages ──► 4 Settings ──► 5 Webhooks package
                                 │                                              │
-                                └──────────── inbox ───────────► 6 Event-fed copy ◄┘
+                                └───── deliver-twice test ─────► 6 Event-fed copy ◄┘
                                                                      │
                      12 Hardened image ◄── 11 Load + profile ◄── 10 Chaos ◄── 9 Tracing ◄── 8 Own service ◄── 7 Own database
 ```
@@ -100,36 +100,38 @@ The API runs on the host today, so nothing can kill it, pause it or cut its netw
 
 ## Task 2: Prove the outbox delivers at least once, and that every handler is idempotent
 
-**Minutes:** 40–50 · **Input:** the API container from Task 1 · **Output:** a crash-and-replay harness in `apps/api/test/platform/`, a report of the handlers that weren't idempotent, and a fix for each
+**Minutes:** 40–50 · **Input:** the API container from Task 1 · **Output:** a crash-and-replay harness and a deliver-twice test in `apps/api/test/platform/`, a report of the handlers that weren't idempotent, and a fix for each
+
+**Done:** see the [guide](tasks/task-02-idempotent-handlers.md) and [decision 0002](decisions/0002-idempotent-handlers-without-an-inbox.md). This section was corrected afterwards, where the work showed it was wrong.
 
 `ARCHITECTURE.md` says delivery is at least once, so every handler is idempotent. Nothing proves the second half. Once Webhooks is a separate service, in Task 8, events will cross a process boundary, and duplicates will be more common. This task finds the handlers that break when an event arrives twice, before the split makes them break in production.
 
 ### Analyze
 
-- Read `packages/shared-kernel/src/postgres/outbox-relay.ts` and `pg-boss-job-queue.ts`. Find the exact window in which a crash sends an event again: after `publish` and before the `UPDATE ... SET published_at`.
-- Find every subscriber: each context's `messaging/*-subscriptions.ts`. For each, write down what it changes, and whether running it twice changes anything a second time. Look hardest at the ones that send something out: emails in Notifications, Slack posts, audit entries, deployments.
+- Read `packages/shared-kernel/src/postgres/outbox-relay.ts` and `pg-boss-job-queue.ts`. A crash after `publish` and before the `UPDATE ... SET published_at` sends the event again. Find out whether that reaches a handler, given what `job-ids.ts` and the event bus use as a job's ID, and find the window that does: after a handler's work, and before the job queue records it.
+- Find every subscriber: each context's `messaging/*-subscriptions.ts`. For each, write down what it changes, and whether running it twice changes anything a second time. Look hardest at the ones that send something out: alert emails, chat posts, commits to Git, pipeline runs. Then ask the same for a repeat that comes late, after newer events. Invitation emails have no handler: they're sent while the request runs.
 
 ### Decide
 
-1. **How to stop duplicates.** Make each handler naturally idempotent (keys and `ON CONFLICT DO NOTHING`), or add an inbox table in the shared kernel, keyed by consumer and event ID, written in the same transaction as the handler's change. The inbox catches everything, but costs a write per event and needs a clean-up. Choose per handler, or one rule for all.
+1. **How to stop duplicates.** Make each handler naturally idempotent (keys and `ON CONFLICT DO NOTHING`), or add an inbox table in the shared kernel, keyed by consumer and event ID, written in the same transaction as the handler's change. The inbox refuses an event it has seen, but costs a write per event and needs a clean-up, and it can't cover calls to other tools, work lost halfway, or an event that is late the first time. Choose per handler, or one rule for all.
 2. **Side effects outside the database.** An email can't be undone. Decide whether to record "sent" before sending (at most once), or after (at least once), and say which handlers get which.
-3. **Where the inbox lives.** In `kernel`, shared by all, or in each context's schema. Task 7 moves Webhooks to its own database, so think about which choice survives that move.
+3. **Where an inbox would live**, if you need one. In `kernel`, shared by all, or in each context's schema. Task 7 moves Webhooks to its own database, so think about which choice survives that move.
 
 ### Build
 
-- Write the harness: it starts the stack, runs a flow that publishes events (create an application, push, build), and stops the API container between `publish` and the mark. Use a WebStorm breakpoint in `outbox-relay.ts` with **Suspend: All** to stop it at the right line, then `docker kill` the container. Restart it, and let the relay send the batch again.
-- Add a test mode that publishes every event twice, so the same thing can run in CI without killing anything.
+- Write the harness: a child process runs the real relay, job queue and handlers against throwaway containers, stops at a chosen point, and is killed with `SIGKILL`, as `docker kill` does. Kill it between `publish` and the mark, and again between a handler's work and its completion. Start another, and see what each handler gets.
+- Add a test that delivers every event twice to every handler, at once and again after newer events, and compares the database and the other tools before and after. Make it fail for a handler that got no event.
 - Fix each handler on the list, as decided.
 
 ### Diagnose and prove
 
-- Before the fixes, record what the double delivery broke: two audit entries, a broken hash chain in `audit/domain/hash-chain.ts`, two emails in Mailpit, two deployments. That list is the evidence for the decision.
-- In WebStorm's **Database** tool window, compare the tables after a normal run and after a run with every event sent twice. Use a saved query that counts rows per table.
+- Before the fixes, record what the double delivery broke, with the failing test's own output. That list is the evidence for the decision.
+- In WebStorm, stop in the deliver-twice test between the first delivery and its repeat, and compare the test's database in the **Database** tool window before and after.
 
 ### Done when
 
-- [ ] The test that publishes every event twice passes, and fails again if any one fix is reverted (try one).
-- [ ] After the kill-and-restart run, Mailpit shows one invitation email, and `GET /api/v1/companies/{id}/audit/verify`, or the audit check the context offers, reports a valid chain.
+- [ ] The test that delivers every event twice passes, and fails again if any one fix is reverted (try one).
+- [ ] After each kill and restart, the audit log's own check (`AuditLog.verify`, behind `GET /api/v1/company/audit/verify`) reports a valid chain with one entry per event, and Mailpit shows what happened to emails: none again after a crash of the relay, and a second one after a crash between sending and recording.
 - [ ] The decision record lists every handler, how it's made idempotent, and which side effects are at most once and which at least once.
 - [ ] `npm run test:integration` passes.
 
@@ -242,7 +244,7 @@ The architecture test keeps contexts apart with rules it reads from the code. A 
 
 ## Task 6: Replace `repository_owner` with a copy fed by events
 
-**Minutes:** 40–50 · **Input:** the Webhooks package from Task 5, and the inbox from Task 2 · **Output:** a `webhooks.repositories` table filled from Source governance's events, a one-off backfill, and the function and its policy removed
+**Minutes:** 40–50 · **Input:** the Webhooks package from Task 5, and the deliver-twice test from Task 2. There's no inbox to reuse: [decision 0002](decisions/0002-idempotent-handlers-without-an-inbox.md) says why · **Output:** a `webhooks.repositories` table filled from Source governance's events, a one-off backfill, and the function and its policy removed
 
 `webhooks.repository_owner` is a `SECURITY DEFINER` function that reads `source.repositories`. As long as it exists, Webhooks can't have its own database. The guide says to replace such functions with a copy fed by the owner's events.
 
@@ -260,7 +262,7 @@ The architecture test keeps contexts apart with rules it reads from the code. A 
 
 ### Build
 
-- Add the table, with its grants to the Webhooks role only, the subscriber, which uses the inbox from Task 2, and the backfill.
+- Add the table, with its grants to the Webhooks role only, the subscriber and the backfill. An event can come twice, or after a newer one, so keep the time of the event each row came from and only take a later one, as `postgres-company-names-store.ts` does. Give the backfill the oldest time there is, so any event wins over it.
 - Change the deliveries store to read the copy, then remove the function and the `repositories_owner_lookup` policy in a new migration.
 
 ### Diagnose and prove
@@ -271,7 +273,7 @@ The architecture test keeps contexts apart with rules it reads from the code. A 
 ### Done when
 
 - [ ] No migration after this one, nor any code, uses `source.` from Webhooks, and `context-roles.integration.test.ts` proves the Webhooks role can't read it.
-- [ ] A test replays the repository events twice and the copy is the same.
+- [ ] The deliver-twice test covers the new handler, and the copy is the same after a repeat, and after an old event comes again.
 - [ ] After the backfill, every repository with status `ready` is in the copy (a query that compares counts returns zero difference, run while both schemas are still in one database).
 - [ ] A push to a demo application still starts a build.
 

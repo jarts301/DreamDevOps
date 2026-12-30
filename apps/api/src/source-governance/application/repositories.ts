@@ -122,6 +122,9 @@ export class Repositories implements RepositoryLookup {
   /**
    * Runs in the application's company. Throws to have the job tried again later.
    *
+   * A repository that was created, or whose creation failed for good, is left as it is, so an
+   * event that comes again doesn't report the failure twice. Asking for it again starts anew.
+   *
    * Git is called with no transaction open. A short one first claims the repository, so two
    * jobs never create it at once, and chooses its blueprint version once, so every try uses
    * the same scaffold. Another records what happened.
@@ -133,7 +136,7 @@ export class Repositories implements RepositoryLookup {
 
     const claimed = await this.#store.transaction(async (session) => {
       let repository = await session.lock(applicationId);
-      if (repository?.status === 'ready') {
+      if (repository?.status === 'ready' || repository?.status === 'failed') {
         return null;
       }
       if (repository === null) {
@@ -286,13 +289,26 @@ export class Repositories implements RepositoryLookup {
     });
   }
 
-  /** Makes the repository read-only while its application is archived. */
-  async syncArchived(applicationId: string, archived: boolean): Promise<void> {
+  /**
+   * Makes the repository read-only while its application is archived. It follows what the
+   * application is now rather than what an event said, since an old event can come after a
+   * newer one. It looks again after each change, in case the application changed meanwhile.
+   */
+  async syncArchived(applicationId: string): Promise<void> {
     const repository = await this.#store.transaction((session) => session.lock(applicationId));
     if (repository?.status !== 'ready') {
       return;
     }
-    await this.#host.setArchived({ organization: repository.organization, name: repository.name, applicationId }, archived);
+    const spec = { organization: repository.organization, name: repository.name, applicationId };
+    let applied: boolean | null = null;
+    for (;;) {
+      const archived = (await this.#catalog.get(applicationId)).status === 'archived';
+      if (archived === applied) {
+        return;
+      }
+      await this.#host.setArchived(spec, archived);
+      applied = archived;
+    }
   }
 
   /** The company the work runs for. Its context is only ever set for a company that exists. */
