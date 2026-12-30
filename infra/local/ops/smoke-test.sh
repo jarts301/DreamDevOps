@@ -56,6 +56,29 @@ forgejo_signs_in_through_keycloak() {
     echo "$location" | grep -q 'code_challenge_method=S256'
 }
 
+# Sends a request to Forgejo as a browser would, and prints the session cookie it gets.
+# The image's wget doesn't show the cookies of a redirect, so this uses nc.
+# Usage: session_cookie <method> <path> <cookie> <form>
+session_cookie() {
+  {
+    printf '%s %s HTTP/1.1\r\nHost: forgejo-web\r\nConnection: close\r\nCookie: %s\r\n' "$1" "$2" "$3"
+    printf 'Content-Type: application/x-www-form-urlencoded\r\nContent-Length: %s\r\n\r\n%s' "${#4}" "$4"
+    sleep 1
+  } | nc forgejo-web 3000 | grep -o '^Set-Cookie: session=[^;]*' | tail -n 1 | cut -d ' ' -f 2
+}
+
+signed_out() {
+  wget -S -O /dev/null --header "Cookie: $1" http://forgejo-web:3000/user/settings 2>&1 | grep -q 'Location: .*/user/login'
+}
+
+# Otherwise Forgejo attaches a new person's login to whoever is still signed in.
+forgejo_sign_in_drops_old_session() {
+  old=$(session_cookie POST /user/login "" "user_name=$FORGEJO_ADMIN_USERNAME&password=$FORGEJO_ADMIN_PASSWORD")
+  [ -n "$old" ] && ! signed_out "$old" || return 1
+  new=$(session_cookie GET /user/oauth2/keycloak "$old" "")
+  [ -n "$new" ] && signed_out "$new"
+}
+
 platform_database_exists() {
   psql -Atc 'select 1' dreamdevops
 }
@@ -71,6 +94,7 @@ check "Keycloak is ready" wget -qO- http://keycloak:9000/health/ready
 check "Keycloak accepts the administrator login" keycloak_login
 check "Keycloak rejects a bad login" keycloak_rejects_bad_login
 check "Forgejo signs people in through Keycloak" forgejo_signs_in_through_keycloak
+check "A Forgejo sign-in never joins the account already signed in" forgejo_sign_in_drops_old_session
 # Answers 200 only when OpenBao is initialized and unsealed.
 check "OpenBao is unsealed and ready" wget -qO- http://openbao:8200/v1/sys/health
 
