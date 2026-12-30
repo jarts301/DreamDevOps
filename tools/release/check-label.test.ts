@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { isMigration, problems, section } from './check-label.ts';
+import { type PullRequest, isMigration, problems, section } from './check-label.ts';
+import { lineOf } from './version.ts';
 
 const MIGRATION = 'apps/api/src/builds/migrations/0035_add_column.sql';
 const TEMPLATE = readFileSync(new URL('../../.github/pull_request_template.md', import.meta.url), 'utf8');
 
-const check = (labels: string[], body: string | null = null, addedFiles: string[] = []) => problems({ labels, body, addedFiles });
+const line = (base: string, head: string) => ({ base: lineOf(`{"version":"${base}"}`), head: lineOf(`{"version":"${head}"}`) });
+
+const check = (labels: string[], body: string | null = null, addedFiles: string[] = [], rest: Partial<PullRequest> = {}) =>
+  problems({ labels, body, addedFiles, changedReleasedMigrations: [], line: line('0.2.0', '0.3.0'), ...rest });
 
 test('one release label passes, beside other labels', () => {
   for (const label of ['release: feature', 'release: fix', 'release: none']) {
@@ -32,6 +36,24 @@ test('a breaking change needs upgrade notes', () => {
     const found = check(['release: breaking'], body);
     assert.equal(found.length, 1);
     assert.match(found[0] ?? '', /Upgrading/);
+  }
+});
+
+test('a breaking change raises the version line', () => {
+  const breaking = (base: string, head: string) => check(['release: breaking'], '## Upgrading\n\nSteps.', [], { line: line(base, head) });
+  assert.deepEqual(breaking('0.2.0', '0.3.0'), []);
+  assert.deepEqual(breaking('0.9.0', '1.0.0'), []);
+  assert.match(breaking('0.2.0', '0.2.0').join(), /from 0\.2\.0 to 0\.3\.0\. It is 0\.2\.0/);
+  assert.match(breaking('0.2.0', '0.2.1').join(), /to 0\.3\.0/);
+  assert.match(breaking('1.3.0', '1.4.0').join(), /to 2\.0\.0/);
+  assert.match(breaking('', '0.3.0').join(), /can't be read before/);
+  assert.match(breaking('0.2.0', '').join(), /can't be read after/);
+  assert.deepEqual(check(['release: feature'], null, [], { line: line('0.2.0', '0.2.0') }), []);
+});
+
+test('a released migration cannot change, whatever the label', () => {
+  for (const label of ['release: fix', 'release: none']) {
+    assert.match(check([label], null, [], { changedReleasedMigrations: [MIGRATION] }).join(), /already in a release .*0035_add_column\.sql/);
   }
 });
 
