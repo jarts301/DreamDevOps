@@ -21,6 +21,7 @@
       // Entry points and scripts talk to the person running them.
       "files": [
         "apps/api/src/main.ts",
+        "apps/api/src/migrate.ts",
         "apps/*/scripts/**",
         "packages/*/scripts/**",
         "tools/**",

@@ -73,7 +73,7 @@ const COMPOSITION = ['app.module.ts', 'background/background.module.ts', 'demo/'
  */
 const ENTRY_POINTS: Readonly<Record<string, string>> = {
   'main.ts': 'The API',
-  'database/migrate.ts': 'Tests migrate their throwaway databases with it',
+  'migrate.ts': 'The migrations, which the image runs before a new version starts',
 };
 
 /**
