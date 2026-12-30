@@ -291,6 +291,17 @@ npm test
 npm run test:e2e
 ```
 
+Give the pull request exactly one of these labels, which decides the next version. The **Release label** check fails without it.
+
+| Label | Use it when |
+|---|---|
+| `release: breaking` | People running the platform must act, such as when a setting is removed or an upgrade needs manual steps. Say what to do under **Upgrading**. |
+| `release: feature` | It adds something and breaks nothing |
+| `release: fix` | It fixes something |
+| `release: none` | Nothing changes for people running the platform: docs, CI, tests or refactoring |
+
+If you add a migration, say under **Rollback** whether the previous version can run on the changed database.
+
 New behavior needs tests, and new routes must declare who can call them, as the [API guide](apps/api/README.md#rules-for-module-code) explains.
 
 By contributing, you agree that your contribution is licensed under Apache 2.0.

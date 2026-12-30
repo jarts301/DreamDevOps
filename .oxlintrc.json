@@ -23,6 +23,7 @@
         "apps/api/src/main.ts",
         "apps/*/scripts/**",
         "packages/*/scripts/**",
+        "tools/**",
         "apps/agent/src/**",
         "apps/dashboard/src/main.ts",
         "packages/shared-kernel/src/postgres/**"
