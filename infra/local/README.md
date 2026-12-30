@@ -52,6 +52,23 @@ Forgejo signs people in through Keycloak, and creates their account on first sig
 
 The `start` command sets this up and is safe to repeat: `keycloak-init` adds the `dreamdevops-forgejo` client to the realm, and `forgejo-init` adds Keycloak as Forgejo's login source. Keycloak always calls itself `http://localhost:8081`, so browsers and Forgejo agree on its address, while Forgejo reaches it inside Docker.
 
+**Changing person in one browser.** Signing out of DreamDevOps doesn't sign out of Forgejo, whose session lasts up to a day. Forgejo on its own would then mix people up: when someone new signs in through Keycloak while another person is still signed in to Forgejo, it attaches the new login to that person's account, for good. `ACCOUNT_LINKING: disabled` doesn't stop this, because Forgejo only uses it when a new account's name or email is already taken. Teams decide who can approve pull requests, so this would break that rule.
+
+So `forgejo-web`, an nginx proxy, answers at Forgejo's web address, and drops the browser's cookies at the start of each Keycloak sign-in. Its settings are in [`forgejo/web.conf`](forgejo/web.conf). In practice:
+
+- Signing in to Forgejo always gives you your own account, whoever was signed in before.
+- Starting a sign-in signs the browser out of Forgejo, even if you then cancel it.
+- Until someone starts a sign-in, the previous person stays signed in to Forgejo. On a shared computer, sign out of Forgejo too.
+- Don't sign in with a Forgejo password, as the administrator, while a Keycloak sign-in is open in another tab: finishing that one would still attach it to the administrator's account.
+
+On servers, the proxy in front of Forgejo needs the same rule, and nothing else may let browsers reach Forgejo directly. The smoke test checks it here.
+
+To look for logins attached to the wrong account, run this. It should list nothing, since Forgejo only writes here when it attaches a login to an existing account:
+
+```bash
+docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d forgejo -c "select external_id, user_id from external_login_user"'
+```
+
 Forgejo reads Keycloak's settings when it starts, so it waits for Keycloak. When Docker restarts every container at once, Forgejo can still start first; its first Keycloak sign-in then goes without PKCE and fails. `forgejo-init` makes that first request itself, so running `start` after a restart repairs it, and the smoke test checks that PKCE is sent.
 
 ## The CI runners

@@ -52,6 +52,8 @@ Releases, Actions and packages are read-only for every team.
 
 People sign in to Forgejo with their DreamDevOps account, through Keycloak. Forgejo creates their account on first sign-in, named after their Keycloak user ID, which nobody can choose, so no one can take over another account by name.
 
+Signing out of DreamDevOps doesn't sign out of Forgejo. The sign-in link still gives each person their own account, because the proxy in front of Forgejo starts every sign-in without the browser's old session. Without that rule, Forgejo would attach the new person's login to whoever was still signed in, and they'd get that person's team. See [Signing in to Forgejo](../../../../infra/local/README.md#signing-in-to-forgejo).
+
 The platform can only add someone to a team once their account exists. So after first signing in to Forgejo, people choose **Check again** on the **Applications** page. Role changes, removals and suspensions apply at once, through events. The sync also removes anyone added to a team by hand in Forgejo.
 
 ## Routes

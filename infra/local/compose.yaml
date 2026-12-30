@@ -83,6 +83,7 @@ services:
       # The username is the Keycloak user ID, which the platform knows and no one can choose.
       FORGEJO__oauth2_client__USERNAME: userid
       # Never attach a Keycloak login to an existing local account, such as the bot's.
+      # This covers a name or email that's taken. forgejo-web covers someone signed in.
       FORGEJO__oauth2_client__ACCOUNT_LINKING: disabled
       FORGEJO__oauth2_client__UPDATE_AVATAR: "false"
       FORGEJO__actions__ENABLED: "true"
@@ -101,8 +102,8 @@ services:
       # Forgejo reads Keycloak's settings at startup, so Keycloak must be up first.
       keycloak:
         condition: service_healthy
+    # The web port is published by forgejo-web, below.
     ports:
-      - "127.0.0.1:${FORGEJO_HTTP_PORT:-3000}:3000"
       - "127.0.0.1:${FORGEJO_SSH_PORT:-2222}:22"
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:3000/api/healthz"]
@@ -110,6 +111,25 @@ services:
       timeout: 5s
       retries: 30
       start_period: 20s
+
+  # Forgejo's web address on your machine. It starts every Keycloak sign-in without the
+  # browser's old session, so one person's login never joins another person's account.
+  # Services inside Docker call forgejo:3000 directly, since they don't use sessions.
+  forgejo-web:
+    image: nginx:1.31.7-alpine@sha256:892bb2152464f0c5d8972593a5f5afaf8054552580b699d95f8ff4af08c2d33d
+    restart: unless-stopped
+    volumes:
+      - ./forgejo/web.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      forgejo:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${FORGEJO_HTTP_PORT:-3000}:3000"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/healthz"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
 
   # Keeps each environment's secrets. It starts sealed; openbao-init unseals it.
   openbao:
@@ -593,6 +613,8 @@ services:
       keycloak:
         condition: service_healthy
       forgejo:
+        condition: service_healthy
+      forgejo-web:
         condition: service_healthy
       forgejo-init:
         condition: service_completed_successfully
