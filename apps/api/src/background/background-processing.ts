@@ -1,7 +1,7 @@
 import { Inject, Injectable, Logger, type OnApplicationBootstrap, type OnApplicationShutdown } from '@nestjs/common';
 import { describeError, EventBus, type FailedAttempt } from '@dreamdevops/shared-kernel';
-import { OutboxRelay, PgBossJobQueue } from '@dreamdevops/shared-kernel/postgres';
-import pg from 'pg';
+import { openPool, OutboxRelay, PgBossJobQueue } from '@dreamdevops/shared-kernel/postgres';
+import type pg from 'pg';
 import type { AppConfig } from '../config/app-config.ts';
 import { APP_CONFIG } from '../tokens.ts';
 import { BACKGROUND_SUBSCRIBERS, type BackgroundSubscriber } from './background-subscriber.ts';
@@ -51,7 +51,9 @@ export class BackgroundProcessing implements OnApplicationBootstrap, OnApplicati
       await subscriber.subscribe({ bus, queue });
     }
 
-    this.#relayPool = new pg.Pool({ connectionString: this.#config.relayDatabaseUrl, max: 2 });
+    this.#relayPool = openPool({ connectionString: this.#config.relayDatabaseUrl, max: 2 }, (error) =>
+      this.#logger.warn(`Lost a database connection of the outbox relay: ${describeError(error)}`),
+    );
     const relay = new OutboxRelay(this.#relayPool, bus, { pollIntervalMs: this.#config.relayPollMs, onError });
     this.#relay = relay;
     relay.start();

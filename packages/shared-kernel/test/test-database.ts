@@ -4,6 +4,19 @@ import { migrateSharedKernel } from '../src/postgres/migrate.ts';
 
 const BOOTSTRAP_SQL = fileURLToPath(new URL('../../../infra/local/postgres/init-platform-database.sql', import.meta.url));
 
+/**
+ * Waits, for up to 10 seconds, until the database has no connections left. A pool's end() returns
+ * before its connections have closed, and one still open when the database stops is an error
+ * nobody listens for, which fails the test run.
+ */
+const NO_CONNECTIONS_LEFT = `DO $$ BEGIN
+  FOR attempt IN 1..200 LOOP
+    PERFORM pg_stat_clear_snapshot();
+    EXIT WHEN NOT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = 'dreamdevops');
+    PERFORM pg_sleep(0.05);
+  END LOOP;
+END $$`;
+
 export interface TestDatabase {
   readonly container: StartedPostgreSqlContainer;
   urlFor(role: 'owner' | 'app' | 'relay' | 'jobs'): string;
@@ -46,6 +59,7 @@ export async function startTestDatabase(): Promise<TestDatabase> {
     container,
     urlFor,
     stop: async () => {
+      await container.exec(['psql', '-U', container.getUsername(), '-d', 'postgres', '-c', NO_CONNECTIONS_LEFT]);
       await container.stop();
     },
   };

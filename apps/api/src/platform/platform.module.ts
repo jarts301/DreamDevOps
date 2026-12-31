@@ -1,6 +1,7 @@
-import { type DynamicModule, Inject, Module, type OnApplicationShutdown } from '@nestjs/common';
-import { TenantDatabase } from '@dreamdevops/shared-kernel/postgres';
-import pg from 'pg';
+import { type DynamicModule, Inject, Logger, Module, type OnApplicationShutdown } from '@nestjs/common';
+import { describeError } from '@dreamdevops/shared-kernel';
+import { openPool, TenantDatabase } from '@dreamdevops/shared-kernel/postgres';
+import type pg from 'pg';
 import { APP_CONFIG, DATABASE_POOL } from '../tokens.ts';
 import { type ModuleSettings, withOverrides } from './module-settings.ts';
 
@@ -30,12 +31,15 @@ export class PlatformModule implements OnApplicationShutdown {
           {
             provide: DATABASE_POOL,
             useFactory: () =>
-              new pg.Pool({
-                connectionString: config.databaseUrl,
-                max: config.databasePoolSize,
-                // A request that can't get a connection in time fails, rather than waiting forever.
-                connectionTimeoutMillis: DATABASE_CONNECT_TIMEOUT_MS,
-              }),
+              openPool(
+                {
+                  connectionString: config.databaseUrl,
+                  max: config.databasePoolSize,
+                  // A request that can't get a connection in time fails, rather than waiting forever.
+                  connectionTimeoutMillis: DATABASE_CONNECT_TIMEOUT_MS,
+                },
+                (error) => new Logger(PlatformModule.name).warn(`Lost a database connection: ${describeError(error)}`),
+              ),
           },
           { provide: TenantDatabase, useFactory: (pool: pg.Pool) => new TenantDatabase(pool), inject: [DATABASE_POOL] },
         ],

@@ -6,4 +6,5 @@ export { OutboxRelay } from './outbox-relay.ts';
 export type { OutboxRelayOptions } from './outbox-relay.ts';
 export { PgBossJobQueue } from './pg-boss-job-queue.ts';
 export type { PgBossJobQueueOptions } from './pg-boss-job-queue.ts';
+export { openPool } from './open-pool.ts';
 export { migrateSharedKernel } from './migrate.ts';
