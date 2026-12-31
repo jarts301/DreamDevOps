@@ -95,6 +95,8 @@ Applications started from `node-service` 1.3.0 or earlier, or from 1.0.0 of the 
 | Services in Python and C++ | Scans report npm's and Yarn's packages |
 | Services in Rust | The same, and builds that run out of memory or lose their downloads |
 
+Applications started from `fastapi-python-service` or `flask-python-service` 1.0.1 or earlier have a pipeline that never runs: Forgejo refuses its file, with `mapping values are not allowed in this context`, and shows a failed job named after the commit. To fix them, replace their `.forgejo/workflows/ci.yaml` with the newest version's. It only adds quotes around the step that installs the packages, as YAML reads the `: ` in `--only-binary=:all: -r` as a key.
+
 ## Layout
 
 Each version is a folder, `<key>/<version>/`, holding:
@@ -130,7 +132,7 @@ npm run blueprints:publish
 Then check that every version still produces a working project. For each version, this:
 
 - Runs the platform's test job on it, as the build pipeline does, and checks the job finds its tests.
-- Runs the scaffold's own pipeline, step by step, in a container of the pipeline's image, as Forgejo would.
+- Runs the scaffold's own pipeline, step by step, in a container of the pipeline's image, as Forgejo would. The pipeline's file must be valid YAML, which `npm test` checks too.
 - Builds its image and runs it, read-only and as a non-root user, until the health check passes.
 - Checks the container sends its metrics, from 1.2.0, and logs and traces a request, from 1.3.0.
 
