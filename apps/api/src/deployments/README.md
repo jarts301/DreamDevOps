@@ -33,7 +33,7 @@ On an environment whose target is This machine, the platform runs each applicati
 1. **Check the signature:** it reads the image's signature back from the registry and checks it with the company's key, as a target would. Without a valid one, nothing is pulled.
 2. **Pull the image** by digest, only from the platform's registry, with the bot's account in a throwaway Docker configuration.
 3. **Start the new version** with the environment's variables, its secrets, read with a short-lived OpenBao token, and the platform's own values. They reach Docker through an env file only the API's user can read, removed at once, so no value appears in a command's arguments. The version before is kept, stopped.
-4. **Wait until it's healthy**, up to `DEPLOY_HEALTH_TIMEOUT_SECONDS`. If it isn't, it's removed, and the version before runs again.
+4. **Wait until it's healthy**, up to `DEPLOY_HEALTH_TIMEOUT_SECONDS`. If it isn't, it's removed, and the version before runs again. Without one, its network is removed too, as Docker only has room for a few dozen.
 
 Each application gets one container and its own network, named after the application and environment, and a port on `LOCAL_HOSTING_BIND_ADDRESS`, kept from one version to the next, so its address stays the same. Containers run hardened: no Linux capabilities, no privilege escalation, 512 MiB of memory, one CPU and 256 processes at most, recorded as the deployment's limits. This machine runs one copy of each application, so it takes rolling and recreate deployments, not blue/green. A temporary problem, such as Docker restarting, runs the deployment again from the start.
 

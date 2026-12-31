@@ -172,6 +172,16 @@ These pages show every company's data, so keep them to yourself. Backups don't i
 | Read a tool's logs | `docker compose logs -f keycloak` |
 | Delete all data and start clean | `docker compose down -v` |
 
+`docker compose down -v` doesn't touch the applications deployed to This machine, as they aren't part of the stack. The platform then no longer knows them, so it can't stop them. Docker only has room for a few dozen networks, and each application has one, so these add up until deployments fail with `all predefined address pools have been fully subnetted`. Stop the applications in the dashboard before you delete the data, or remove them all afterwards, with their networks:
+
+```bash
+docker rm --force $(docker ps --all --quiet --filter label=dreamdevops.deployment)
+```
+
+```bash
+docker network prune --filter label=dreamdevops.managed=true
+```
+
 Keycloak imports its realm from `keycloak/dreamdevops-realm.json` only when the realm doesn't exist yet, so later changes to that file need `docker compose down -v`.
 
 ## Backup and restore
