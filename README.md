@@ -273,7 +273,7 @@ The [API guide](apps/api/README.md#security-controls) lists the security control
 
 ## Contributing
 
-Before you open a pull request, check that these all pass. The [CI workflow](.github/workflows/ci.yml) runs all but the browser test on every pull request and every merge into `main`. A pull request that only changes documentation, which is Markdown outside `blueprints/`, skips the tests.
+Before you open a pull request, check that these all pass. The [CI workflow](.github/workflows/ci.yml) runs all but the browser test on every pull request and every merge into `main`. A pull request that only changes documentation, which is Markdown outside `blueprints/`, skips the tests. When something in an image or in the agent's chart changes, CI also builds the images, tries them together and scans them.
 
 ```bash
 npm run lint

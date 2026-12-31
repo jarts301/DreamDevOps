@@ -1,0 +1,45 @@
+# The dashboard's web server. When the container starts, nginx's image fills in ${API_URL} and
+# ${NGINX_LOCAL_RESOLVERS} from the environment, and leaves nginx's own $variables alone.
+server {
+  listen 8080;
+  root /usr/share/nginx/html;
+  server_tokens off;
+
+  gzip on;
+  gzip_types text/css text/javascript application/javascript application/json image/svg+xml;
+
+  # The API. Its address is looked up while running, through a variable, so nginx starts without
+  # the API and finds it again when it moves. The path is passed on as it came.
+  location /api/ {
+    resolver ${NGINX_LOCAL_RESOLVERS} valid=10s;
+    set $api "${API_URL}";
+    proxy_pass $api;
+    proxy_http_version 1.1;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    # The API has its own limits for each kind of body. Image uploads from builds are large, so
+    # they pass straight through rather than being kept here first.
+    client_max_body_size 0;
+    proxy_request_buffering off;
+    proxy_read_timeout 300s;
+  }
+
+  # Built files have a hash of their content in their names, so they never change. One that's
+  # missing, such as an older version's, is an error rather than the page below.
+  location ~* \.(js|css)$ {
+    try_files $uri =404;
+    add_header Cache-Control "public, max-age=31536000, immutable";
+    add_header X-Content-Type-Options nosniff;
+  }
+
+  # Every other address is a page of the application, which its own router shows. The browser
+  # asks again each time, so it gets a new version as soon as there is one.
+  location / {
+    try_files $uri /index.html;
+    add_header Cache-Control "no-cache";
+    add_header X-Content-Type-Options nosniff;
+    add_header Referrer-Policy strict-origin-when-cross-origin;
+    # No other site may show the dashboard in a frame, to trick people into clicking.
+    add_header Content-Security-Policy "frame-ancestors 'none'; base-uri 'self'; object-src 'none'";
+  }
+}

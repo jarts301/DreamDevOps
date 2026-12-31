@@ -51,9 +51,19 @@ RUN --mount=type=cache,target=/root/.npm \
     npm ci --no-audit --no-fund --omit=dev \
       -w @dreamdevops/api -w @dreamdevops/shared-kernel -w @dreamdevops/contracts
 
+# The migrations alone, in their folders, because runtime has no other source.
+FROM dev AS migrations
+RUN mkdir /tmp/migrations \
+ && find apps/api/src packages/shared-kernel/migrations -name '*.sql' | tar -cf - -T - | tar -xf - -C /tmp/migrations
+
 # The built API, its production dependencies, and the files it reads at runtime.
-# Every setting comes from the environment; see apps/api/README.md.
+# Every setting comes from the environment; see apps/api/README.md. The same image brings a
+# database up to its version, with: node apps/api/dist/migrate.js
 FROM base AS runtime
+# System packages with their latest fixes, and no npm: it isn't used here, and its own
+# dependencies only add to what has to be kept free of vulnerabilities.
+RUN apk upgrade --no-cache \
+ && rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
 ENV NODE_ENV=production
 COPY --from=prod-deps /app/node_modules node_modules
 COPY --from=dev /app/package.json ./
@@ -63,6 +73,7 @@ COPY --from=dev /app/packages/contracts/package.json packages/contracts/
 COPY --from=dev /app/packages/contracts/dist packages/contracts/dist
 COPY --from=dev /app/apps/api/package.json apps/api/
 COPY --from=dev /app/apps/api/dist apps/api/dist
+COPY --from=migrations /tmp/migrations ./
 COPY --from=dev /app/blueprints blueprints
 COPY --from=dev /app/pipelines pipelines
 USER node

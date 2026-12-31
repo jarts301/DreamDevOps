@@ -1,6 +1,6 @@
 # Checks every pull request, and every merge into main: lint, types, unit tests with coverage,
 # the build, the types and unit tests again on Windows, the integration tests against throwaway
-# containers, and the workflows themselves. The browser test and the blueprint scaffold test
+# containers, the images and the agent's chart, and the workflows themselves. The browser test and the blueprint scaffold test
 # need the whole local stack, so they stay manual, as the README describes.
 #
 # "CI passed" waits for all the others, so it's the one check a ruleset needs to require, and
@@ -28,13 +28,14 @@ jobs:
     timeout-minutes: 5
     outputs:
       code: ${{ steps.files.outputs.code }}
+      images: ${{ steps.files.outputs.images }}
     steps:
       # A pull request is checked out as its merge into the base, whose first parent is the base.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
           persist-credentials: false
-      - name: Decide whether the code needs testing
+      - name: Decide what needs testing
         id: files
         env:
           EVENT: ${{ github.event_name }}
@@ -42,6 +43,7 @@ jobs:
           if [ "$EVENT" != "pull_request" ]; then
             echo "A merge: everything runs."
             echo "code=true" >> "$GITHUB_OUTPUT"
+            echo "images=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           # A renamed file counts under both its names, so code can't pass as documentation.
@@ -49,11 +51,18 @@ jobs:
           cat "$RUNNER_TEMP/changed.txt"
           # Documentation is Markdown outside blueprints/. Inside, it's part of versions that are
           # published with a checksum, which the tests check.
-          if grep -qE '^blueprints/' "$RUNNER_TEMP/changed.txt" || grep -qvE '\.md$' "$RUNNER_TEMP/changed.txt"; then
+          { grep -E '^blueprints/' "$RUNNER_TEMP/changed.txt"; grep -vE '\.md$' "$RUNNER_TEMP/changed.txt"; } > "$RUNNER_TEMP/code.txt" || true
+          if [ -s "$RUNNER_TEMP/code.txt" ]; then
             echo "code=true" >> "$GITHUB_OUTPUT"
           else
             echo "Only documentation changed: the tests are skipped."
             echo "code=false" >> "$GITHUB_OUTPUT"
+          fi
+          # What goes into the images and the chart, and what checks them.
+          if grep -qE '^(apps|blueprints|charts|packages|pipelines|infra/local/postgres|tools/images)/|^(package|package-lock|tsconfig\.base)\.json$|^\.dockerignore$|^\.github/workflows/ci\.yml$' "$RUNNER_TEMP/code.txt"; then
+            echo "images=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "images=false" >> "$GITHUB_OUTPUT"
           fi
 
   workflows:
@@ -159,9 +168,69 @@ jobs:
       # Real PostgreSQL, Keycloak, Forgejo and the others, in containers that Docker on the runner starts.
       - run: npm run test:integration
 
+  # The images people will run, built as a release will build them, and tried together. Nothing
+  # is published.
+  images:
+    name: Images and chart
+    needs: changes
+    if: needs.changes.outputs.images == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      # The Trivy that scans applications' images too, in pipelines/build.yaml.
+      TRIVY_IMAGE: aquasec/trivy@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
+      HELM_IMAGE: alpine/helm:3.22.1@sha256:8191701ad1f82ee3695c87211fcbfe6d7b1bb7df92ac1c8de9ccdb0995a6a2c1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Build the API's image
+        run: docker build -f apps/api/Dockerfile --target runtime -t dreamdevops-api:check .
+      - name: Build the dashboard's image
+        run: docker build -f apps/dashboard/Dockerfile -t dreamdevops-dashboard:check .
+      - name: Build the agent's image
+        run: docker build -t dreamdevops-agent:check apps/agent
+      - name: Try the images together
+        run: node tools/images/check.ts dreamdevops-api:check dreamdevops-dashboard:check dreamdevops-agent:check
+      # Lists what is serious and has a fix, and fails only for what is critical. New ones are
+      # found every day, so a stricter check would stop pull requests that have nothing to do
+      # with them.
+      - name: Scan the images for known vulnerabilities
+        run: |
+          mkdir "$RUNNER_TEMP/trivy"
+          trivy() {
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$RUNNER_TEMP/trivy:/root/.cache" "$TRIVY_IMAGE" image "$@"
+          }
+          for attempt in 1 2 3; do
+            trivy --download-db-only --quiet && break
+            [ "$attempt" -lt 3 ] || exit 1
+            sleep 10
+          done
+          failed=0
+          for image in api dashboard agent; do
+            scan=(--scanners vuln --ignore-unfixed --skip-db-update --quiet "dreamdevops-$image:check")
+            trivy --severity HIGH,CRITICAL "${scan[@]}"
+            trivy --severity CRITICAL --exit-code 1 "${scan[@]}" > /dev/null || { echo "::error::The $image image has a critical vulnerability that has a fix."; failed=1; }
+          done
+          exit "$failed"
+      - name: Check the agent's chart
+        run: |
+          docker run --rm -v "$PWD/charts/dreamdevops-agent:/source:ro" --entrypoint sh "$HELM_IMAGE" -ec '
+            cp -r /source /tmp/chart
+            cd /tmp/chart
+            helm repo add fluxcd-community https://fluxcd-community.github.io/helm-charts
+            helm dependency build
+            set -- --namespace dreamdevops-system --set platformUrl=https://dreamdevops.example.com --set registrationToken=example --set image.repository=registry.example.com/dreamdevops-agent
+            helm lint . "$@"
+            helm template dreamdevops-agent . "$@" > /dev/null
+          '
+
   passed:
     name: CI passed
-    needs: [changes, workflows, checks, windows, integration]
+    needs: [changes, workflows, checks, windows, integration, images]
     # Also when one of them failed: a required check that is skipped counts as passed.
     if: always()
     runs-on: ubuntu-24.04

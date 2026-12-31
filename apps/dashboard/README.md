@@ -38,6 +38,16 @@ To see the whole flow:
 6. Open **Environments** to create test and production environments and connect their targets. This needs the Company Admin or Operator role. Open an environment to set its variables and secrets, for every application or one, and to require approval for production.
 7. On an application's page, **Deploy** a version to an environment and follow each step: saved to Git, applied by the target, rolling out, and for blue/green, the traffic switch. Approve, promote, abort and roll back from there. To try it on your machine, start the [local target](../../infra/local/README.md#the-local-target).
 
+## The image
+
+The [Dockerfile](Dockerfile) makes the image for servers: nginx, running without root, serves the built files and passes `/api` to the API, so the browser sees one address. It isn't published yet. Build it from the repository root:
+
+```bash
+docker build -f apps/dashboard/Dockerfile -t dreamdevops-dashboard .
+```
+
+It listens on port 8080, and needs `API_URL`, the API's address as the container reaches it, such as `http://api:4000`. In Kubernetes, use the service's full name, such as `http://api.dreamdevops.svc.cluster.local:4000`, because nginx doesn't complete short ones. It adds one proxy in front of the API, so count it in the API's `TRUSTED_PROXIES`. It speaks HTTP only: put HTTPS in front of it.
+
 ## Layout
 
 | Folder | Contents |

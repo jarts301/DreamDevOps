@@ -111,6 +111,22 @@ The API refuses to start when a setting is missing, out of range or unsafe. `NOD
 | `OUTBOX_RETENTION_DAYS` | `7` | How long delivered events stay in the outbox |
 | `BUILD_WORK_DIR` | A temporary folder | Where image uploads wait while a build runs. Required in production, where it must be storage every API instance shares. |
 
+## The image
+
+The `runtime` target of the [Dockerfile](Dockerfile) is the image for servers. It isn't published yet. Build it from the repository root:
+
+```bash
+docker build -f apps/api/Dockerfile --target runtime -t dreamdevops-api .
+```
+
+The same image brings a database up to its version. Run this before starting a new version, with `OWNER_DATABASE_URL` set to a connection as `dreamdevops_owner`. The database and its roles must exist first, as [`init-platform-database.sql`](../../infra/local/postgres/init-platform-database.sql) makes them.
+
+```bash
+docker run --rm -e OWNER_DATABASE_URL dreamdevops-api node apps/api/dist/migrate.js
+```
+
+The API itself never needs the owner's password, so don't give it `OWNER_DATABASE_URL`.
+
 ## Background processing
 
 The API also runs the outbox relay and the job queue, which deliver saved events to the modules that react to them: company provisioning, the audit log and chat notifications. Each uses its own database role. They start and stop with the API.
