@@ -1,6 +1,6 @@
 # Plan: branches, releases and CI
 
-- **Status:** in progress. Steps 1 to 6 are done. The rest is as proposed.
+- **Status:** in progress. Steps 1 to 7 are done, and step 8 needs its first run on GitHub. The rest is as proposed.
 - **Date:** 2026-12-29
 - **Based on:** `main` at `f0d54c7`, the unmerged branch `plan/01-api-in-docker` at `03e4d47`, and DreamEngine's `main` at `7bcf000`
 
