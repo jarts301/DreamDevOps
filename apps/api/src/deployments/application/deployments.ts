@@ -731,7 +731,7 @@ export class Deployments implements RunningVersions {
       await step('Waiting until it’s healthy.', progress);
       const health = await this.#runtime.waitUntilHealthy(target, name, this.#options.healthTimeoutMs);
       if (!health.healthy) {
-        const back = await this.#runtime.rollBack(target, name);
+        const back = await this.#runtime.rollBack(target, name, network);
         await this.#finishLocal(
           deployment,
           'failed',

@@ -156,7 +156,7 @@ export class LocalDockerRuntime implements HostRuntime {
       };
     } catch (error) {
       // Nothing new started, so the version before runs again, as if nothing happened.
-      await this.rollBack(target, request.name).catch(() => false);
+      await this.rollBack(target, request.name, request.network).catch(() => false);
       throw error;
     }
   }
@@ -210,11 +210,15 @@ export class LocalDockerRuntime implements HostRuntime {
     await this.#forceRemove(previousName(name));
   }
 
-  async rollBack(_target: HostTarget, name: string): Promise<boolean> {
+  async rollBack(_target: HostTarget, name: string, network: string): Promise<boolean> {
     this.#assertName(name);
+    this.#assertName(network);
     const previous = previousName(name);
     await this.#forceRemove(name);
     if (!(await this.#exists(previous))) {
+      // Nothing runs now, so it can't be stopped later, which is what removes its network.
+      // Docker only has room for a few dozen. If it can't be removed now, the next version uses it.
+      await this.#docker(['network', 'rm', network], 30_000);
       return false;
     }
     const renamed = await this.#docker(['rename', previous, name], 30_000);

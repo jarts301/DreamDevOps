@@ -57,7 +57,7 @@ export class FakeHostRuntime implements HostRuntime {
     this.containers.delete(`${name}-previous`);
   }
 
-  async rollBack(_target: HostTarget, name: string): Promise<boolean> {
+  async rollBack(_target: HostTarget, name: string, _network: string): Promise<boolean> {
     this.containers.delete(name);
     const previous = this.containers.get(`${name}-previous`);
     this.containers.delete(`${name}-previous`);

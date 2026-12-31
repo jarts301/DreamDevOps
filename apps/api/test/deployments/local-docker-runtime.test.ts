@@ -266,10 +266,27 @@ describe('the local Docker runtime', () => {
     await runtime.commit(target, name);
     await runtime.start(target, request(2, first.port));
 
-    expect(await runtime.rollBack(target, name)).toBe(true);
+    expect(await runtime.rollBack(target, name, network)).toBe(true);
     expect([...docker.containers.entries()]).toEqual([[name, expect.objectContaining({ image: image(1), status: 'running' })]]);
-    expect(await runtime.rollBack(target, name)).toBe(false);
+    expect([...docker.networks]).toEqual([network]);
+    expect(await runtime.rollBack(target, name, network)).toBe(false);
     expect(docker.containers.size).toBe(0);
+  });
+
+  it('leaves no network behind when a first version fails, as Docker only has room for a few dozen', async () => {
+    const docker = new SimulatedDocker();
+    const runtime = runtimeOn(docker);
+
+    // It started, but was never healthy.
+    await runtime.start(target, request(1));
+    expect(await runtime.rollBack(target, name, network)).toBe(false);
+    expect(docker.networks.size).toBe(0);
+
+    // It couldn't start at all.
+    docker.broken.add(image(2));
+    await expect(runtime.start(target, request(2))).rejects.toThrow(PermanentDeploymentError);
+    expect(docker.containers.size).toBe(0);
+    expect(docker.networks.size).toBe(0);
   });
 
   it('replaces a new container an earlier attempt left behind', async () => {

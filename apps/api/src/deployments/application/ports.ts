@@ -69,8 +69,11 @@ export interface HostRuntime {
   waitUntilHealthy(target: HostTarget, name: string, timeoutMs: number): Promise<Health>;
   /** Removes the version kept for rolling back, once the new one is healthy. */
   commit(target: HostTarget, name: string): Promise<void>;
-  /** Removes the new version, and starts the one before it again. Returns whether one runs again. */
-  rollBack(target: HostTarget, name: string): Promise<boolean>;
+  /**
+   * Removes the new version, and starts the one before it again. Returns whether one runs
+   * again. When there was none, the application's network goes too, as nothing uses it.
+   */
+  rollBack(target: HostTarget, name: string, network: string): Promise<boolean>;
   /** Stops and removes the application's containers, and the network once nothing else uses it. */
   remove(target: HostTarget, name: string, network: string): Promise<void>;
   /** The container's latest lines since a moment, oldest first. None when it doesn't exist. */
