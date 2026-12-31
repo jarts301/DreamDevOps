@@ -155,6 +155,14 @@ const FIRST_WITHOUT_NPM: Readonly<Record<string, string>> = {
   'actix-web-rust-service': '1.0.1',
   'httplib-cpp-service': '1.0.1',
 };
+/**
+ * The first version of each blueprint whose workflow file is valid YAML. Forgejo refuses
+ * the earlier ones, so no job of their pipeline ever runs. Published versions never change.
+ */
+const FIRST_WITH_VALID_PIPELINE: Readonly<Record<string, string>> = {
+  'fastapi-python-service': '1.0.2',
+  'flask-python-service': '1.0.2',
+};
 const since = (firsts: Readonly<Record<string, string>>, manifest: { key: string; version: string }) =>
   compareVersions(manifest.version, firsts[manifest.key] ?? '1.0.0') >= 0;
 
@@ -304,7 +312,12 @@ describe.each(library.all())('the $key $version blueprint', (manifest) => {
       writeFileSync(join(folder, file.path), file.content);
     }
 
-    runPipeline(readFileSync(join(folder, manifest.pipeline), 'utf8'), folder);
+    const workflow = readFileSync(join(folder, manifest.pipeline), 'utf8');
+    if (since(FIRST_WITH_VALID_PIPELINE, manifest)) {
+      runPipeline(workflow, folder);
+    } else {
+      expect(() => pipelineOf(workflow)).toThrow();
+    }
 
     const image = `dreamdevops-scaffold-check-${manifest.key}:${manifest.version}`;
     run('docker', ['build', '--quiet', '-t', image, '.'], folder);
