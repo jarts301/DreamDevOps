@@ -3,7 +3,8 @@ The title becomes the commit on main and the line in the release notes: a plain 
 
 Add exactly one label:
 - release: breaking  People running the platform must act: a setting is removed or newly required, a
-                     route or agent message stops working, or an upgrade needs manual steps.
+                     route or agent message stops working, or an upgrade needs manual steps. Also raise the version, as
+                     the README describes.
 - release: feature   Something new that breaks nothing.
 - release: fix       A fix.
 - release: none      Nothing changes for them: docs, CI, tests or refactoring.

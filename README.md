@@ -295,12 +295,18 @@ Give the pull request exactly one of these labels, which decides the next versio
 
 | Label | Use it when |
 |---|---|
-| `release: breaking` | People running the platform must act, such as when a setting is removed or an upgrade needs manual steps. Say what to do under **Upgrading**. |
+| `release: breaking` | People running the platform must act, such as when a setting is removed or an upgrade needs manual steps. Say what to do under **Upgrading**, and raise the version, as below. |
 | `release: feature` | It adds something and breaks nothing |
 | `release: fix` | It fixes something |
 | `release: none` | Nothing changes for people running the platform: docs, CI, tests or refactoring |
 
-If you add a migration, say under **Rollback** whether the previous version can run on the changed database.
+For a breaking change, raise the middle number of the version, such as from 0.2.0 to 0.3.0:
+
+```bash
+npm version 0.3.0 --no-git-tag-version
+```
+
+If you add a migration, say under **Rollback** whether the previous version can run on the changed database. A migration that is already in a release can't be edited or deleted: add a new one instead.
 
 New behavior needs tests, and new routes must declare who can call them, as the [API guide](apps/api/README.md#rules-for-module-code) explains.
 

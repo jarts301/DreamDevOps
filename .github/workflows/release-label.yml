@@ -1,6 +1,7 @@
 # Every pull request carries exactly one release label, which says what kind of version its merge
-# makes. A breaking change also says how to upgrade, and a new migration whether the previous
-# version can still run. tools/release/check-label.ts has the rules.
+# makes. A breaking change also raises the version and says how to upgrade, a new migration says
+# whether the previous version can still run, and a released migration never changes.
+# tools/release/check-label.ts has the rules.
 #
 # Opening a pull request with a label sends two events at once, opened and labeled. Each run asks
 # GitHub for the labels as they are now, so whichever finishes last is right. None is cancelled,
@@ -26,11 +27,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
+          # The releases, whose migrations can't change.
+          fetch-tags: true
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      - name: Test the check
+      - name: Test the release tools
         run: node --test tools/release/*.test.ts
       - name: Check the pull request as it is now
         env:
